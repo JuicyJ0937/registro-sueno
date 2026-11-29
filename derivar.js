@@ -9,14 +9,47 @@
 const N1 = '2026-09-07';                 // primera noche del Excel
 const TOMA_TRAS_DESPERTAR_S = 5 * 60;    // un despertar seguido de toma en ≤5 min cuenta como toma
 
-const ts = (s) => Date.parse(s + (s.length === 16 ? ':00' : '') + 'Z') / 1000; // segundos (hora local tratada como UTC)
+// --- Hora de España peninsular (Europe/Madrid) ---
+// Las horas se guardan como hora local de reloj, sin zona. Para que las duraciones sean reales en las
+// noches del cambio de hora, se pasan a segundos UTC: invierno UTC+1; verano UTC+2 desde el último
+// domingo de marzo (02:00→03:00) hasta el último domingo de octubre (03:00→02:00).
+const ultimoDomingo = (y, mes) => { const d = new Date(Date.UTC(y, mes + 1, 0)); return Date.UTC(y, mes, d.getUTCDate() - d.getUTCDay()) / 1000; };
+const naive = (s) => Date.parse(s + (s.length === 16 ? ':00' : '') + 'Z') / 1000; // hora de reloj leída como UTC
+// Horas de reloj (en segundos «naive») en que empieza el verano y en que se repite la hora en octubre
+const cambios = (y) => ({ marzo: ultimoDomingo(y, 2) + 2 * 3600, octubre: ultimoDomingo(y, 9) + 2 * 3600 });
+// segunda = true: en la hora que se repite en octubre (02:00–02:59), tomar la segunda vez (ya en invierno)
+function tsReal(s, segunda = false) {
+  const L = naive(s);
+  const { marzo, octubre } = cambios(new Date(L * 1000).getUTCFullYear());
+  let verano = L >= marzo + 3600 && L < octubre + 3600;      // la hora que no existe en marzo cuenta como invierno
+  if (segunda && L >= octubre && L < octubre + 3600) verano = false;
+  return L - (verano ? 2 : 1) * 3600;
+}
+// Hora de reloj de un instante UTC (para escribir HH:MM)
+function relojDe(sec) {
+  const y = new Date(sec * 1000).getUTCFullYear();
+  const { marzo, octubre } = cambios(y);
+  const verano = sec >= marzo - 3600 && sec < octubre - 3600; // 01:00 UTC en ambos cambios
+  return sec + (verano ? 2 : 1) * 3600;
+}
+const ts = (s) => tsReal(s);
+// Fin de un tramo: si cae en la hora repetida de octubre y así quedaría antes del inicio, es la segunda vez
+const tsFin = (f, i) => { const a = tsReal(f); return a < tsReal(i) ? tsReal(f, true) : a; };
+// ¿El fin es posterior (o igual) al inicio en tiempo real? Lo usan la app y el servidor al validar.
+export const finValido = (i, f) => tsFin(f, i) >= tsReal(i);
 const dia = (s) => s.slice(0, 10);
 const addDays = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
-const hhmm = (sec) => (sec == null ? null : new Date(sec * 1000).toISOString().slice(11, 16));
-const mins = (sec) => (sec == null ? null : Math.round(sec / 60));
+const hhmm = (sec) => (sec == null ? null : new Date(relojDe(sec) * 1000).toISOString().slice(11, 16));
+const mins = (sec) => (sec == null || !Number.isFinite(sec) ? null : Math.round(sec / 60));
 const ini = (e) => ts(e.ini ?? e.t);
-const fin = (e) => ts(e.fin ?? e.t);
-const dur = (e) => fin(e) - ini(e) - (e.pausas || []).reduce((a, p) => a + ts(p.fin) - ts(p.ini), 0);
+const fin = (e) => (e.fin ? tsFin(e.fin, e.ini ?? e.t) : ts(e.t ?? e.ini));
+// Pausa dentro de un tramo; si no tiene fin, dura hasta el final del tramo. Nunca cuenta fuera del tramo.
+const pausa = (e, p) => {
+  if (!p || !p.ini) return 0;
+  const b = Math.min(p.fin ? tsFin(p.fin, p.ini) : fin(e), fin(e));
+  return Math.max(0, b - Math.max(ts(p.ini), ini(e)));
+};
+const dur = (e) => Math.max(0, fin(e) - ini(e) - (e.pausas || []).reduce((a, p) => a + pausa(e, p), 0));
 
 // Fin de la noche que empieza en D: el primer 'despertar' posterior a dormido(D)
 function limitesDia(ev, D) {

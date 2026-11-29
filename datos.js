@@ -20,10 +20,14 @@ export const hoyStr = (d = new Date()) => local(d).slice(0, 10);
 export const masDias = (dia, n) => { const d = new Date(dia + 'T12:00:00'); d.setDate(d.getDate() + n); return hoyStr(d); };
 export const sumarMin = (s, min) => { const d = fecha(s); d.setMinutes(d.getMinutes() + min); return local(d); };
 export const minEntre = (a, b) => Math.round((fecha(b) - fecha(a)) / 60000);
-export const durTxt = (min) => (min == null || Number.isNaN(min) ? '—' : min < 60 ? `${min} min` : `${Math.floor(min / 60)}h ${pad(min % 60)}m`);
-export const durCorta = (min) => (min == null ? '—' : min < 60 ? `${min}m` : `${Math.floor(min / 60)}h${min % 60 ? pad(min % 60) : ''}`);
+export const durTxt = (min) => (min == null || !Number.isFinite(min) ? '—' : min < 60 ? `${min} min` : `${Math.floor(min / 60)}h ${pad(min % 60)}m`);
+export const durCorta = (min) => (min == null || !Number.isFinite(min) ? '—' : min < 60 ? `${min}m` : `${Math.floor(min / 60)}h${min % 60 ? pad(min % 60) : ''}`);
 export const ini = (e) => e.ini ?? e.t;
 export const abierto = (e) => TRAMOS.has(e.tipo) && !e.fin;
+// Para calcular: un tramo abierto (siesta, toma…) cuenta hasta ahora, pero solo si empezó hace menos de 12 h.
+// Uno más viejo es un olvido: se deja sin fin (cuenta 0 min) en vez de sumar decenas de horas.
+export const ABIERTO_MAX_H = 12;
+export const cerrarAbiertos = (ev, ahora = local()) => ev.map((e) => (abierto(e) && minEntre(ini(e), ahora) <= ABIERTO_MAX_H * 60 ? { ...e, fin: ahora } : e));
 const nuevoId = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10));
 const guardarLS = (k, v) => { try { localStorage.setItem('sm.' + k, JSON.stringify(v)); } catch (err) { /* modo privado */ } };
 export const leerLS = (k, def) => { try { const v = localStorage.getItem('sm.' + k); return v ? JSON.parse(v) : def; } catch (err) { return def; } };
@@ -140,7 +144,7 @@ db.filas = leerLS('filas', []);                                     // filas del
 
 // Noches desde «desde» hasta ayer (o hoy), combinando app y servidor. Las noches sin datos se omiten.
 export function historico(desde = '2000-01-01', hasta = hoyStr()) {
-  const ev = vivos().map((e) => (abierto(e) ? { ...e, fin: local() } : e));
+  const ev = cerrarAbiertos(vivos());
   const conEventos = new Set(ev.filter((e) => e.tipo === 'despertar' || e.tipo === 'dormido').map((e) => ini(e).slice(0, 10)));
   const porFecha = new Map(db.filas.map((f) => { const o = filaAObj(f); return [o.fecha, o]; }));
   const fechas = new Set([...porFecha.keys(), ...conEventos]);

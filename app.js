@@ -1,10 +1,11 @@
 // Pantalla de la app de registro de sueño. La lógica de datos está en datos.js.
 import {
   TRAMOS, NOMBRES, COMO, mediana, historico, filaAObj, pad, local, fecha, hm, hoyStr, masDias, sumarMin, minEntre, durTxt, durCorta,
-  ini, abierto, leerLS, escribirLS, db, onCambio, vivos, guardar, cambiar, guardarFicha, estadoActual, jornada,
+  ini, abierto, cerrarAbiertos, ABIERTO_MAX_H, leerLS, escribirLS, db, onCambio, vivos, guardar, cambiar, guardarFicha, estadoActual, jornada,
   prediccion, derivarNoche, enviar, recibir, probarConexion, guardarConfig, borrarTodo,
 } from './datos.js';
 import { pintarHistorial } from './historial.js';
+import { finValido } from './derivar.js';
 
 const $ = (s, raiz = document) => raiz.querySelector(s);
 const vibrar = (ms = 12) => { try { navigator.vibrate?.(ms); } catch (e) { /* sin vibración */ } };
@@ -363,7 +364,7 @@ function pintarAcciones(st) {
 
 // ---------- tarjetas ----------
 const cifra = (v, t, cls = '') => `<div class="cifra ${cls}"><b>${v}</b><span>${t}</span></div>`;
-const paraDerivar = () => { const a = local(); return vivos().map((e) => (abierto(e) ? { ...e, fin: a } : e)); };
+const paraDerivar = () => cerrarAbiertos(vivos());
 
 function pintarProximo(st, pred) {
   const el = $('#proximo');
@@ -477,13 +478,15 @@ function pintarJornada(win, st) {
 
   // ---- día D ----
   const dj = jornada(D);
-  const despierto = dj ? minEntre(dj.despertar, dj.dormido || (actual ? local() : dj.despertar)) - (d.sueno_dia_min || 0) : d.despierto_min ?? null;
+  // en un día pasado sin «se durmió» no se sabe cuánto estuvo despierto; nunca se enseña un valor negativo
+  const despiertoBruto = dj ? (dj.dormido || actual ? minEntre(dj.despertar, dj.dormido || local()) - (d.sueno_dia_min || 0) : null) : d.despierto_min ?? null;
+  const despierto = despiertoBruto != null && despiertoBruto >= 0 ? despiertoBruto : null;
   const vv = ventanasDia(D, st, actual);
   const chips = vv.map((v) => `<div class="vv${v.enCurso ? ' curso' : ''}">
       <span class="vv-n">${v.enCurso ? 'ahora' : v.ultima ? 'antes de dormir' : 'ventana ' + v.n}</span>
       <b>${durTxt(v.min)}</b>
       <span class="vv-t">${v.tipica ? 'típica ' + durTxt(v.tipica) : '&nbsp;'}</span></div>`).join('');
-  const siestas = dj ? dj.siestas.map((s, i) => `<li><span>Siesta ${i + 1}</span><b>${hm(s.ini)}–${s.fin ? hm(s.fin) : (actual ? 'ahora' : '…')}</b><span>${durTxt(minEntre(s.ini, s.fin || local()))}</span></li>`).join('') : '';
+  const siestas = dj ? dj.siestas.map((s, i) => `<li><span>Siesta ${i + 1}</span><b>${hm(s.ini)}–${s.fin ? hm(s.fin) : (actual ? 'ahora' : '…')}</b><span>${s.fin ? durTxt(minEntre(s.ini, s.fin)) : actual && minEntre(s.ini, local()) <= ABIERTO_MAX_H * 60 ? durTxt(minEntre(s.ini, local())) : 'sin fin'}</span></li>`).join('') : '';
   $('#hoy').innerHTML = `<div class="tarjeta-cab"><h2>Día · ${nombreD(D)}</h2></div>
     ${d.despertar || dj ? `<div class="cifras">
       ${cifra(d.despertar || '—', 'se despertó')}
@@ -865,7 +868,7 @@ function abrirEditor(e, nuevo = false) {
         const f = cerrarAhora ? local() : cf ? leerCampoHora(cf) : e.fin ?? null;
         if (!i || (cf && !cerrarAhora && !f)) { alert(FALTA_HORA); return null; }
         if (i > local() || (f && f > local())) { alert('La hora no puede ser futura.'); return null; }
-        if (tram() && f && f < i) { alert('El final no puede ser antes del inicio.'); return null; }
+        if (tram() && f && !finValido(i, f)) { alert('El final no puede ser antes del inicio.'); return null; }
         const x = { ...e, tipo };
         delete x.t; delete x.ini; delete x.fin; delete x.como;
         if (tram()) { x.ini = i; x.fin = f; } else x.t = i;

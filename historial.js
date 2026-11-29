@@ -100,8 +100,9 @@ export function pintarHistorial(cont, { abrirNoche, abrirJornada } = {}) {
   // ---- gráfica por noche (barras + media móvil de 7 noches) ----
   const W = 340, H = 190, top = 14, base = 150, izq = 34;
   const vals = actual.map((r) => aMin(M, r[M.k]));
-  const conValor = vals.filter((v) => v != null);
-  let lo = Math.min(...conValor), hi = Math.max(...conValor);
+  const conValor = vals.filter((v) => v != null && !Number.isNaN(v));
+  // sin ningún valor en el periodo (p. ej. llanto en noches sin modo acostar): se dibuja una escala vacía
+  let lo = conValor.length ? Math.min(...conValor) : 0, hi = conValor.length ? Math.max(...conValor) : (M.t === 'hora' ? 60 : M.t === 'num' ? 1 : 60);
   // escala con marcas «redondas»: cada hora (duraciones largas y horas), cada 10 min o cada unidad
   const paso = M.t === 'num' ? 1 : (hi - lo > 150 || M.t === 'hora' ? 60 : hi - lo > 40 ? 15 : 5);
   lo = Math.floor((M.t === 'num' || M.k === 'latencia_min' || M.k === 'llanto_min' ? Math.min(0, lo) : lo - paso / 2) / paso) * paso;
@@ -146,7 +147,7 @@ export function pintarHistorial(cont, { abrirNoche, abrirJornada } = {}) {
   }
   const ultimas = [...semanas.entries()].slice(-10).map(([l, xs]) => ({ l, v: media(xs), n: xs.filter((x) => x != null).length }));
   const vs = ultimas.map((s) => s.v).filter((v) => v != null);
-  let lo2 = Math.min(...vs), hi2 = Math.max(...vs);
+  let lo2 = vs.length ? Math.min(...vs) : 0, hi2 = vs.length ? Math.max(...vs) : 1;
   if (M.t === 'hora') { lo2 -= 15; hi2 += 15; } else { lo2 = Math.min(0, lo2); hi2 = hi2 * 1.1 || 1; }
   const y2 = (v) => 120 - ((v - lo2) / (hi2 - lo2 || 1)) * 96;
   const aw = W / Math.max(1, ultimas.length);
@@ -163,29 +164,29 @@ export function pintarHistorial(cont, { abrirNoche, abrirJornada } = {}) {
   });
 
   // ---- lista de noches ----
-  const lista = [...actual].reverse().map((r) => `<li data-noche="${r.fecha}">
+  const lista = [...actual].reverse().map((r) => `<li data-noche="${esc(r.fecha)}">
       <span class="ln-f"><b>${new Date(r.fecha + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' })}</b><small>${diaCorto(r.fecha).split(' ')[1] || ''}</small></span>
-      <span class="ln-d">${r.dormido || '—'} → ${r.despertar_sig || '—'}<small>tramo ${durTxt(r.tramo_largo_min)}${r.despertares ? ' · ' + r.despertares + ' desp.' : ''}${r.notas ? ' · ✎' : ''}</small></span>
+      <span class="ln-d">${esc(r.dormido || '—')} → ${esc(r.despertar_sig || '—')}<small>tramo ${durTxt(r.tramo_largo_min)}${r.despertares ? ' · ' + r.despertares + ' desp.' : ''}${r.notas ? ' · ✎' : ''}</small></span>
       <span class="ln-v${r.noche_mala ? ' mala' : ''}">${durTxt(r.sueno_noche_min)}</span></li>`).join('');
 
   cont.innerHTML = `
     ${calendario(todo)}
     <div class="periodo">${chipsPeriodo}</div>
     <section class="tarjeta">
-      <div class="tarjeta-cab"><h2>Resumen · ${actual.length} noches</h2><span class="suave">${periodo ? 'vs las ' + anterior.length + ' anteriores' : diaCorto(todo[0].fecha) + ' → hoy'}</span></div>
+      <div class="tarjeta-cab"><h2>Resumen · ${actual.length} noches</h2><span class="suave">${!periodo ? diaCorto(todo[0].fecha) + ' → hoy' : anterior.length ? 'vs ' + (anterior.length === 1 ? 'la noche anterior' : 'las ' + anterior.length + ' anteriores') : 'aún sin periodo anterior'}</span></div>
       <div class="kpis">${kpis}</div>
       <p class="suave">${malas} noche${malas === 1 ? '' : 's'} mala${malas === 1 ? '' : 's'} en el periodo · toca un dato para verlo en la gráfica</p>
     </section>
     <section class="tarjeta">
       <div class="tarjeta-cab"><h2>${esc(M.n)}</h2><span class="suave">media ${fmt(M, ref)}</span></div>
       <div class="metricas">${METRICAS.map((m) => `<button data-m="${m.k}" class="${m.k === M.k ? 'on' : ''}">${m.n}</button>`).join('')}</div>
-      <svg class="grafico-h" viewBox="0 0 ${W} ${H}">${svg}</svg>
+      ${conValor.length ? `<svg class="grafico-h" viewBox="0 0 ${W} ${H}">${svg}</svg>` : `<p class="vacio">No hay datos de «${esc(M.n.toLowerCase())}» en estas noches.</p>`}
       <div class="leyenda"><span style="--c:var(--noche)">noche</span><span style="--c:var(--llanto)">noche mala</span><span style="--c:var(--acento)">media de 7 noches</span></div>
       ${detalle}
     </section>
     <section class="tarjeta">
       <div class="tarjeta-cab"><h2>Por semanas</h2><span class="suave">${esc(M.n.toLowerCase())}</span></div>
-      <svg class="grafico-s" viewBox="0 0 ${W} 145">${svg2}</svg>
+      ${vs.length ? `<svg class="grafico-s" viewBox="0 0 ${W} 145">${svg2}</svg>` : `<p class="vacio">No hay datos de «${esc(M.n.toLowerCase())}» en las últimas semanas.</p>`}
     </section>
     <section class="tarjeta">
       <div class="tarjeta-cab"><h2>Noches</h2></div>
