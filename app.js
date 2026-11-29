@@ -248,6 +248,7 @@ const ACC = {
   vuelveDormir: (st, cuando) => cerrarEv(st.ev, cuando, 'Vuelve a dormir'),
   toma: (st, cuando) => {
     if (st.modo === 'despertar_noche') guardar({ ...st.ev, fin: st.ev.ini > cuando ? st.ev.ini : cuando });
+    if (st.llanto) guardar({ ...st.llanto, fin: st.llanto.ini > cuando ? st.llanto.ini : cuando });   // si lloraba, el llanto acaba al empezar la toma
     registrar({ tipo: 'toma', ini: cuando }, 'Toma empezada', 'ini');
   },
   finToma: (st, cuando) => cerrarEv(st.ev, cuando, 'Toma terminada'),
@@ -282,6 +283,7 @@ function panelHora(b, st) {
     </details>`, (cont) => {
     montarCampoHora(cont);
     const hecho = (t) => {
+      if (!t) { alert(FALTA_HORA); return; }
       if (t > local()) { alert('La hora no puede ser futura.'); return; }
       if (min && t < min) { alert('No puede ser antes de las ' + hm(min) + '.'); return; }
       cerrarHoja();
@@ -569,7 +571,8 @@ function pintarSync() {
   const b = $('#sync');
   const n = db.pendientes.size + db.fichasPend.size;
   b.className = 'sync' + (db.sync.error ? ' mal' : n || db.sync.enviando ? ' pend' : '');
-  b.textContent = db.cfg?.url === 'demo' ? 'demo' : db.sync.enviando ? 'enviando' : n ? `${n} sin enviar` : db.sync.error ? 'sin conexión' : 'al día';
+  b.textContent = db.cfg?.url === 'demo' ? 'demo' : db.sync.enviando ? 'enviando' : n ? `${n} sin enviar` : db.sync.error ? (esDeRed(db.sync.error) ? 'sin conexión' : 'error') : 'al día';
+  b.title = db.sync.error ? explicarError(db.sync.error) : '';
   $('#pie').textContent = db.sync.ultima ? 'Última sincronización: ' + db.sync.ultima.replace('T', ' ').slice(0, 16) : '';
 }
 
@@ -722,6 +725,32 @@ onCambio(() => pintar());
 
 // ---------- aviso con ajuste de hora ----------
 let avisoTimer = null;
+// ---------- sincronización: error real explicado ----------
+const esDeRed = (err) => /failed to fetch|networkerror|load failed|network request failed/i.test(err);
+function explicarError(err) {
+  if (esDeRed(err)) return 'No hay internet o el servidor no responde. Se reintentará solo.';
+  if (/json|unexpected token|unexpected end/i.test(err)) return 'El servidor ha respondido algo raro (¿enlace mal copiado o servidor caído?). Detalle: ' + err;
+  if (/token/i.test(err)) return 'El servidor no acepta el token de este móvil. Vuelve a abrir el enlace de configuración. Detalle: ' + err;
+  return 'El servidor ha rechazado los datos. Detalle: ' + err;
+}
+// Aviso de solo texto (sin botones de ajustar/deshacer)
+function avisoTexto(texto, mal = false) {
+  const a = $('#aviso');
+  a.hidden = false;
+  a.style.animation = 'none'; void a.offsetWidth; a.style.animation = '';
+  a.innerHTML = `<span class="txt">${ico(mal ? 'rayo' : 'check')}<span>${esc(texto)}</span></span>`;
+  clearTimeout(avisoTimer); avisoTimer = setTimeout(() => { a.hidden = true; }, mal ? 12000 : 4000);
+}
+// Tocar la pastilla (o «Sincronizar ahora»): reintenta y dice qué ha pasado de verdad
+async function sincronizarAhora() {
+  if (db.cfg?.url === 'demo') { avisoTexto('Modo demo: no se envía nada al servidor.'); return; }
+  if (db.sync.error) avisoTexto('Último error: ' + explicarError(db.sync.error) + ' Reintentando…', true);
+  await enviar(); await recibir();
+  const n = db.pendientes.size + db.fichasPend.size;
+  if (db.sync.error) avisoTexto('No se pudo sincronizar. ' + explicarError(db.sync.error), true);
+  else avisoTexto(n ? `Sincronizado, pero quedan ${n} por enviar.` : 'Sincronizado: todo al día.');
+}
+
 function aviso(texto, ev, campo) {
   const a = $('#aviso');
   a.hidden = false;
@@ -755,7 +784,7 @@ function aviso(texto, ev, campo) {
 const hoja = $('#hoja');
 function abrirHoja(html, alMontar) {
   $('#hoja-cont').innerHTML = html;
-  hoja.showModal();
+  if (!hoja.open) hoja.showModal();                 // al cambiar de tipo ya está abierta: no reabrir (InvalidStateError)
   document.activeElement?.blur?.();                 // sin foco automático en el primer campo
   alMontar?.($('#hoja-cont'));
 }
@@ -790,7 +819,7 @@ function montarCampoHora(cont) {
     c.querySelectorAll('.pasos button').forEach((b) => {
       b.onclick = () => {
         vibrar(6);
-        const v = leerCampoHora(c);
+        const v = leerCampoHora(c) || local();   // hora borrada: los pasos parten de ahora
         const n = sumarMin(v, Number(b.dataset.m));
         c.querySelector('.ch-t').value = n.slice(11, 16);
         const sel = c.querySelector('.ch-dia');
@@ -800,7 +829,12 @@ function montarCampoHora(cont) {
     });
   });
 }
-const leerCampoHora = (c) => c.querySelector('.ch-dia').value + 'T' + c.querySelector('.ch-t').value + ':00';
+// Devuelve 'AAAA-MM-DDTHH:MM:00', o null si la hora está vacía o incompleta (si no, se guardaría una fecha rota)
+const leerCampoHora = (c) => {
+  const d = c.querySelector('.ch-dia').value, t = c.querySelector('.ch-t').value;
+  return /^\d{4}-\d{2}-\d{2}$/.test(d) && /^\d{2}:\d{2}$/.test(t) ? d + 'T' + t + ':00' : null;
+};
+const FALTA_HORA = 'Falta la hora: escríbela antes de guardar.';
 
 function abrirEditor(e, nuevo = false) {
   let tipo = e.tipo;
@@ -827,6 +861,7 @@ function abrirEditor(e, nuevo = false) {
         const i = leerCampoHora(cont.querySelector('[data-campo=ini]'));
         const cf = cont.querySelector('[data-campo=fin]');
         const f = cerrarAhora ? local() : cf ? leerCampoHora(cf) : e.fin ?? null;
+        if (!i || (cf && !cerrarAhora && !f)) { alert(FALTA_HORA); return null; }
         if (i > local() || (f && f > local())) { alert('La hora no puede ser futura.'); return null; }
         if (tram() && f && f < i) { alert('El final no puede ser antes del inicio.'); return null; }
         const x = { ...e, tipo };
@@ -881,7 +916,7 @@ function abrirMenu() {
 async function accionMenu(a) {
   cerrarHoja();
   if (a === 'nuevo') abrirEditor({ tipo: 'siesta', ini: sumarMin(local(), -30), fin: null }, true);
-  if (a === 'sync') { await enviar(); await recibir(); }
+  if (a === 'sync') await sincronizarAhora();
   if (a === 'compartir') {
     const url = enlaceConfig();
     const texto = 'Enlace para configurar la app de sueño (no lo compartas con nadie más):';
@@ -956,7 +991,7 @@ function arrancar() {
 $('#menu-btn').innerHTML = ico('puntos');
 $('#menu-btn').onclick = abrirMenu;
 $('#nuevo-btn').onclick = () => abrirEditor({ tipo: 'siesta', ini: sumarMin(local(), -30), fin: null }, true);
-$('#sync').onclick = async () => { vibrar(); await enviar(); await recibir(); };
+$('#sync').onclick = () => { vibrar(); sincronizarAhora(); };
 
 let ticks = 0;
 setInterval(() => {
