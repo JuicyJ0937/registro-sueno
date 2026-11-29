@@ -559,7 +559,7 @@ function pintarRegistro() {
     const dur = e.fin ? durTxt(minEntre(e.ini, e.fin)) : TRAMOS.has(e.tipo) ? 'en curso' : '';
     const det = [dur, e.tipo === 'siesta' && e.como && e.como !== 'cuna' ? e.como : null, e.autor].filter(Boolean).join(' · ');
     li.innerHTML = `<span class="r-ico">${ico(ICO_TIPO[e.tipo])}</span>
-      <span class="r-que">${esc(NOMBRES[e.tipo])}${db.pendientes.has(e.id) ? '<span class="pend">· sin enviar</span>' : ''}<small>${esc(det)}</small></span>
+      <span class="r-que">${esc(NOMBRES[e.tipo])}${db.pendientes.has(e.id) ? '<span class="pend">· sin enviar</span>' : db.rechazados[e.id] ? '<span class="pend">· no guardado: edítalo</span>' : ''}<small>${esc(det)}</small></span>
       <span class="r-hora">${hm(ini(e))}${e.fin ? '–' + hm(e.fin) : ''}</span>`;
     li.onclick = () => abrirEditor(e);
     ul.append(li);
@@ -747,7 +747,9 @@ async function sincronizarAhora() {
   if (db.sync.error) avisoTexto('Último error: ' + explicarError(db.sync.error) + ' Reintentando…', true);
   await enviar(); await recibir();
   const n = db.pendientes.size + db.fichasPend.size;
+  const malos = Object.values(db.rechazados);
   if (db.sync.error) avisoTexto('No se pudo sincronizar. ' + explicarError(db.sync.error), true);
+  else if (malos.length) avisoTexto(`El servidor no aceptó ${malos.length === 1 ? '1 registro' : malos.length + ' registros'} (marcados «no guardado»): ${malos[0].replace(/\.?$/, '.')} Edítalos para corregirlos.`, true);
   else avisoTexto(n ? `Sincronizado, pero quedan ${n} por enviar.` : 'Sincronizado: todo al día.');
 }
 

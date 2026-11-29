@@ -36,6 +36,8 @@ export const db = {
   pendientes: new Set(leerLS('pendientes', [])),
   fichas: leerLS('fichas', {}),
   fichasPend: new Set(leerLS('fichasPend', [])),
+  rechazados: leerLS('rechazados', {}),                             // id → motivo (el servidor no los aceptó)
+  marca: leerLS('marca', null),                                     // hora del servidor en el último «recibir»
   sync: { enviando: false, error: null, ultima: leerLS('ultimaSync', null) },
 };
 let alCambiar = () => {};
@@ -46,6 +48,7 @@ export function persistir() {
   guardarLS('pendientes', [...db.pendientes]);
   guardarLS('fichas', db.fichas);
   guardarLS('fichasPend', [...db.fichasPend]);
+  guardarLS('rechazados', db.rechazados);
 }
 export const vivos = () => [...db.eventos.values()].filter((e) => !e.borrado).sort((a, b) => ini(a).localeCompare(ini(b)));
 
@@ -56,11 +59,13 @@ export function normalizar(e) {
   return o;
 }
 
-// Guarda (crea o reemplaza) un evento y lo pone en la cola de envío
+// Guarda (crea o reemplaza) un evento y lo pone en la cola de envío.
+// «editado» = cuándo se cambió en este móvil: el servidor no deja que un cambio más antiguo pise a uno más nuevo.
 export function guardar(e) {
-  const ev = normalizar({ autor: db.cfg?.autor || '', ...e, id: e.id || nuevoId() });
+  const ev = normalizar({ autor: db.cfg?.autor || '', ...e, id: e.id || nuevoId(), editado: Date.now() });
   db.eventos.set(ev.id, ev);
   db.pendientes.add(ev.id);
+  delete db.rechazados[ev.id];
   persistir();
   programarEnvio(300);
   return ev;
@@ -200,11 +205,18 @@ export async function enviar() {
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || 'error del servidor');
     // fuera de la cola solo lo que no ha cambiado mientras se enviaba
+    // (los no válidos también salen, para no atascar la cola; se guarda el motivo para enseñarlo)
+    const igual = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const motivo = new Map((j.rechazados || []).map((x) => [x.id, x.error]));
     ids.forEach((id) => {
       const enviado = cuerpo.eventos.find((e) => e.id === id);
-      if (JSON.stringify(quitarFinNulo(db.eventos.get(id))) === JSON.stringify(enviado)) db.pendientes.delete(id);
+      if (!igual(quitarFinNulo(db.eventos.get(id)), enviado)) return;
+      db.pendientes.delete(id);
+      if (motivo.has(id)) db.rechazados[id] = motivo.get(id);
     });
-    dias.forEach((d) => db.fichasPend.delete(d));
+    cuerpo.fichas.forEach((f) => { if (igual({ ...db.fichas[f.fecha], fecha: f.fecha }, f)) db.fichasPend.delete(f.fecha); });
+    // otro móvil lo cambió después: manda su versión (si aquí no se ha vuelto a tocar)
+    for (const e of j.actuales || []) if (!db.pendientes.has(e.id)) db.eventos.set(e.id, normalizar(e));
     sync.error = null;
     sync.ultima = local(); guardarLS('ultimaSync', sync.ultima);
   } catch (err) {
@@ -221,9 +233,13 @@ export async function recibir() {
   if (!cfg || cfg.url === 'demo' || document.hidden) return;
   try {
     const desde = masDias(hoyStr(), -10);
-    const r = await fetch(cfg.url + '?' + new URLSearchParams({ token: cfg.token, desde, filas_desde: '2000-01-01' }));
+    // además de los últimos 10 días, lo que otro móvil haya guardado desde la última vez (aunque sea más antiguo);
+    // la primera vez, todo. Se piden 5 min de margen por si un envío estaba a medias.
+    const cambiados_desde = db.marca ? sumarMin(db.marca, -5) : '2000-01-01T00:00:00';
+    const r = await fetch(cfg.url + '?' + new URLSearchParams({ token: cfg.token, desde, filas_desde: '2000-01-01', cambiados_desde }));
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || 'error del servidor');
+    if (j.ahora) { db.marca = j.ahora; guardarLS('marca', j.ahora); }
     for (const e of j.eventos) if (!db.pendientes.has(e.id)) db.eventos.set(e.id, normalizar(e));
     const enServidor = new Set(j.eventos.map((e) => e.id));
     for (const [id, e] of db.eventos) if (ini(e) >= desde && !enServidor.has(id) && !db.pendientes.has(id)) db.eventos.delete(id);
