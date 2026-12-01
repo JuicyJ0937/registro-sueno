@@ -120,12 +120,12 @@ export function pintarHistorial(cont, { abrirNoche, abrirJornada } = {}) {
     const w = Math.max(2, Math.min(18, ancho * .62));
     if (v != null) {
       const cls = `${r.noche_mala ? 'mala' : ''}${r.fecha === seleccion ? ' sel' : ''}`;
-      if (M.t === 'hora') svg += `<circle class="punto ${cls}" data-f="${r.fecha}" cx="${cx}" cy="${y(v)}" r="${Math.max(3, Math.min(6, w / 2))}"/>`;
-      else svg += `<rect class="barra ${cls}" data-f="${r.fecha}" x="${cx - w / 2}" y="${y(v)}" width="${w}" height="${Math.max(1, base - y(v))}" rx="${Math.min(5, w / 2)}"/>`;
+      if (M.t === 'hora') svg += `<circle class="punto ${cls}" data-f="${esc(r.fecha)}" cx="${cx}" cy="${y(v)}" r="${Math.max(3, Math.min(6, w / 2))}"/>`;
+      else svg += `<rect class="barra ${cls}" data-f="${esc(r.fecha)}" x="${cx - w / 2}" y="${y(v)}" width="${w}" height="${Math.max(1, base - y(v))}" rx="${Math.min(5, w / 2)}"/>`;
     }
     const cada = Math.ceil(actual.length / 6);
     if ((actual.length - 1 - i) % cada === 0) svg += `<text class="eje" style="text-anchor:${i === actual.length - 1 ? 'end' : 'middle'}" x="${i === actual.length - 1 ? cx + ancho / 2 : cx}" y="${base + 16}">${diaCorto(r.fecha)}</text>`;
-    svg += `<rect class="zona" data-f="${r.fecha}" x="${cx - ancho / 2}" y="${top}" width="${ancho}" height="${base - top + 20}"/>`;
+    svg += `<rect class="zona" data-f="${esc(r.fecha)}" x="${cx - ancho / 2}" y="${top}" width="${ancho}" height="${base - top + 20}"/>`;
   });
   // media móvil de 7 noches sobre todo el histórico, dibujada en el periodo
   const idx0 = todo.length - actual.length;
@@ -134,7 +134,7 @@ export function pintarHistorial(cont, { abrirNoche, abrirJornada } = {}) {
   if (pts.length > 1) svg += `<polyline class="movil" points="${pts.join(' ')}"/>`;
   const sel = actual.find((r) => r.fecha === seleccion);
   const detalle = sel
-    ? `<button class="detalle" data-noche="${sel.fecha}"><b>${new Date(sel.fecha + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</b> · ${M.n.toLowerCase()} ${fmt(M, aMin(M, sel[M.k]))}${sel.noche_mala ? ' · noche mala' : ''} <span>ver noche →</span></button>`
+    ? `<button class="detalle" data-noche="${esc(sel.fecha)}"><b>${new Date(sel.fecha + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'long', day: 'numeric', month: 'long' })}</b> · ${M.n.toLowerCase()} ${fmt(M, aMin(M, sel[M.k]))}${sel.noche_mala ? ' · noche mala' : ''} <span>ver noche →</span></button>`
     : '<p class="suave detalle-vacio">Toca una noche para ver su valor.</p>';
 
   // ---- medias semanales (semanas de lunes a domingo) ----
@@ -166,7 +166,7 @@ export function pintarHistorial(cont, { abrirNoche, abrirJornada } = {}) {
   // ---- lista de noches ----
   const lista = [...actual].reverse().map((r) => `<li data-noche="${esc(r.fecha)}">
       <span class="ln-f"><b>${new Date(r.fecha + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' })}</b><small>${diaCorto(r.fecha).split(' ')[1] || ''}</small></span>
-      <span class="ln-d">${esc(r.dormido || '—')} → ${esc(r.despertar_sig || '—')}<small>tramo ${durTxt(r.tramo_largo_min)}${r.despertares ? ' · ' + r.despertares + ' desp.' : ''}${r.notas ? ' · ✎' : ''}</small></span>
+      <span class="ln-d">${esc(r.dormido || '—')} → ${esc(r.despertar_sig || '—')}<small>tramo ${durTxt(r.tramo_largo_min)}${r.despertares ? ' · ' + esc(r.despertares) + ' desp.' : ''}${r.notas ? ' · ✎' : ''}</small></span>
       <span class="ln-v${r.noche_mala ? ' mala' : ''}">${durTxt(r.sueno_noche_min)}</span></li>`).join('');
 
   cont.innerHTML = `

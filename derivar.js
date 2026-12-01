@@ -50,6 +50,18 @@ const pausa = (e, p) => {
   return Math.max(0, b - Math.max(ts(p.ini), ini(e)));
 };
 const dur = (e) => Math.max(0, fin(e) - ini(e) - (e.pausas || []).reduce((a, p) => a + pausa(e, p), 0));
+// Junta los tramos que se solapan (p. ej. el mismo despertar apuntado por papá y por mamá) y los recorta
+// a [a, b]: así el tiempo no se cuenta dos veces ni fuera de la noche. Devuelve [[ini, fin], …] ordenados.
+const unir = (tramos, a, b) => {
+  const out = [];
+  for (const e of [...tramos].sort((x, y) => ini(x) - ini(y))) {
+    const i = Math.max(a, ini(e)), f = Math.min(b, Math.max(ini(e), fin(e)));
+    if (f < i) continue;
+    const u = out[out.length - 1];
+    if (u && i <= u[1]) u[1] = Math.max(u[1], f); else out.push([i, f]);
+  }
+  return out;
+};
 
 // Fin de la noche que empieza en D: el primer 'despertar' posterior a dormido(D)
 function limitesDia(ev, D) {
@@ -74,7 +86,9 @@ export function derivarNoche(eventos, D, fichas = {}) {
   const entre = (tipo, a, b) => ev.filter((e) => e.tipo === tipo && a != null && b != null && ini(e) >= a && ini(e) < b).sort((x, y) => ini(x) - ini(y));
 
   // --- día D ---
-  const siestas = tDesp != null ? entre('siesta', tDesp, tDorm ?? tDesp + 20 * 3600) : [];
+  // Si se olvidó «Buenos días», el día empieza a las 04:00 (como en limitesDia) para no perder las siestas.
+  const inicioDia = tDesp ?? ts(D + 'T04:00');
+  const siestas = entre('siesta', inicioDia, tDorm ?? inicioDia + 20 * 3600);
   const suenoDia = siestas.length || tDesp != null ? siestas.reduce((a, s) => a + dur(s), 0) : null;
   const ultima = siestas[siestas.length - 1];
 
@@ -88,9 +102,11 @@ export function derivarNoche(eventos, D, fichas = {}) {
   // --- noche D ---
   const tomas = entre('toma', tDorm, tSig);
   const desps = entre('despertar_noche', tDorm, tSig);
-  const despSinToma = desps.filter((d) => !tomas.some((t) => ini(t) >= ini(d) && ini(t) <= fin(d) + TOMA_TRAS_DESPERTAR_S));
+  // despertares que se solapan cuentan como uno solo
+  const despSinToma = tDorm != null && tSig != null
+    ? unir(desps, tDorm, tSig).filter(([a, b]) => !tomas.some((t) => ini(t) >= a && ini(t) <= b + TOMA_TRAS_DESPERTAR_S)) : [];
   const suenoNoche = (n) => n.tDorm != null && n.tSig != null
-    ? n.tSig - n.tDorm - entre('despertar_noche', n.tDorm, n.tSig).reduce((a, d) => a + dur(d), 0) : null;
+    ? n.tSig - n.tDorm - unir(entre('despertar_noche', n.tDorm, n.tSig), n.tDorm, n.tSig).reduce((a, [i, f]) => a + f - i, 0) : null;
   const noche = suenoNoche({ tDorm, tSig });
 
   // tramos de sueño entre interrupciones
@@ -114,7 +130,7 @@ export function derivarNoche(eventos, D, fichas = {}) {
     fecha: D,
     noche_n: 'N' + n,
     despertar: hhmm(tDesp),
-    siestas: tDesp != null ? siestas.length : null,
+    siestas: siestas.length || tDesp != null ? siestas.length : null,
     sueno_dia_min: mins(suenoDia),
     ultima_vv_min: ultima && tDorm != null ? mins(tDorm - fin(ultima)) : null,
     lap_nap_min: ultima ? mins(dur(ultima)) : null,

@@ -243,13 +243,16 @@ function pintarCentro(st) {
 }
 
 // ---------- acciones ----------
-function registrar(e, texto, campo) { const ev = guardar(e); vibrar(18); pintar(); aviso(texto, ev, campo); }
+// cerrados: tramos que la acción cerró sola (p. ej. «Buenos días» cierra la toma abierta); «Deshacer» los reabre
+function registrar(e, texto, campo, cerrados = []) { const ev = guardar(e); vibrar(18); pintar(); aviso(texto, ev, campo, cerrados); }
+// Cierra un tramo abierto a la hora «cuando» (nunca antes de su inicio) y lo devuelve ya guardado
+const cerrarAuto = (e, cuando) => guardar({ ...e, fin: e.ini > cuando ? e.ini : cuando });
 function cerrarEv(ev, cuando, texto) { const e = guardar({ ...ev, fin: cuando }); vibrar(18); pintar(); aviso(texto, e, 'fin'); }
 // Cada acción recibe la hora real («cuando»): ahora, o la que se elija en el panel si se pulsó tarde
 const ACC = {
   despertar: (st, cuando) => {
-    vivos().filter(abierto).forEach((e) => guardar({ ...e, fin: e.ini > cuando ? e.ini : cuando }));
-    registrar({ tipo: 'despertar', t: cuando }, 'Buenos días', 't');
+    const cerrados = vivos().filter(abierto).map((e) => cerrarAuto(e, cuando));
+    registrar({ tipo: 'despertar', t: cuando }, 'Buenos días', 't', cerrados);
   },
   siesta: (st, cuando) => registrar({ tipo: 'siesta', ini: cuando, como: 'cuna' }, 'Siesta empezada', 'ini'),
   finSiesta: (st, cuando) => cerrarEv(st.ev, cuando, 'Siesta terminada'),
@@ -257,15 +260,16 @@ const ACC = {
   llora: (st, cuando) => registrar({ tipo: 'llanto', ini: cuando }, 'Llorando', 'ini'),
   para: (st, cuando) => cerrarEv(st.llanto, cuando, 'Ha parado de llorar'),
   dormido: (st, cuando) => {
-    if (st.llanto) guardar({ ...st.llanto, fin: st.llanto.ini > cuando ? st.llanto.ini : cuando });
-    registrar({ tipo: 'dormido', t: cuando }, 'Dormido', 't');
+    const cerrados = st.llanto ? [cerrarAuto(st.llanto, cuando)] : [];
+    registrar({ tipo: 'dormido', t: cuando }, 'Dormido', 't', cerrados);
   },
   despiertaNoche: (st, cuando) => registrar({ tipo: 'despertar_noche', ini: cuando }, 'Despertar nocturno', 'ini'),
   vuelveDormir: (st, cuando) => cerrarEv(st.ev, cuando, 'Vuelve a dormir'),
   toma: (st, cuando) => {
-    if (st.modo === 'despertar_noche') guardar({ ...st.ev, fin: st.ev.ini > cuando ? st.ev.ini : cuando });
-    if (st.llanto) guardar({ ...st.llanto, fin: st.llanto.ini > cuando ? st.llanto.ini : cuando });   // si lloraba, el llanto acaba al empezar la toma
-    registrar({ tipo: 'toma', ini: cuando }, 'Toma empezada', 'ini');
+    const cerrados = [];
+    if (st.modo === 'despertar_noche') cerrados.push(cerrarAuto(st.ev, cuando));
+    if (st.llanto) cerrados.push(cerrarAuto(st.llanto, cuando));   // si lloraba, el llanto acaba al empezar la toma
+    registrar({ tipo: 'toma', ini: cuando }, 'Toma empezada', 'ini', cerrados);
   },
   finToma: (st, cuando) => cerrarEv(st.ev, cuando, 'Toma terminada'),
 };
@@ -773,7 +777,7 @@ async function sincronizarAhora() {
   else avisoTexto(n ? `Sincronizado, pero quedan ${n} por enviar.` : 'Sincronizado: todo al día.');
 }
 
-function aviso(texto, ev, campo) {
+function aviso(texto, ev, campo, cerrados = []) {
   const a = $('#aviso');
   a.hidden = false;
   a.style.animation = 'none'; void a.offsetWidth; a.style.animation = '';
@@ -797,6 +801,8 @@ function aviso(texto, ev, campo) {
   boton('Deshacer', () => {
     const e = db.eventos.get(ev.id);
     if (campo === 'fin') guardar({ ...e, fin: null }); else guardar({ ...e, borrado: true });
+    // reabrir lo que la acción cerró sola, salvo que ya se haya cambiado a mano
+    cerrados.forEach((c) => { const x = db.eventos.get(c.id); if (x && !x.borrado && x.fin === c.fin) guardar({ ...x, fin: null }); });
     vibrar(25); cerrar(); pintar();
   }, 'des');
   reiniciar();
