@@ -68,6 +68,16 @@ function arco(r, a, b) {
   const [x1, y1] = punto(r, a1), [x2, y2] = punto(r, a2);
   return `M${x1.toFixed(1)} ${y1.toFixed(1)}A${r} ${r} 0 ${barrido > Math.PI ? 1 : 0} 1 ${x2.toFixed(1)} ${y2.toFixed(1)}`;
 }
+// Texto curvado sobre una circunferencia de radio r, centrado en el ángulo «a» y siempre derecho:
+// en la mitad de abajo del reloj el camino va al revés para que no salga cabeza abajo.
+// Así la etiqueta sigue el anillo y nunca se mete en el texto del centro.
+function textoCurvo(id, cls, r, a, texto) {
+  const abajo = Math.sin(a) > 0.05;
+  const ab = 0.9;                                   // ±0,9 rad de camino: sobra para el texto
+  const [x1, y1] = punto(r, abajo ? a + ab : a - ab), [x2, y2] = punto(r, abajo ? a - ab : a + ab);
+  return `<path id="${id}" d="M${x1.toFixed(1)} ${y1.toFixed(1)}A${r} ${r} 0 0 ${abajo ? 0 : 1} ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none"/>`
+    + `<text class="${cls}"><textPath href="#${id}" startOffset="50%">${texto}</textPath></text>`;
+}
 
 // ---------- jornadas: la noche desde que se duerme + el día siguiente hasta volver a dormirse ----------
 // La jornada «D» empieza con el dormido de la tarde/noche de D−1 y acaba con el dormido de la tarde de D.
@@ -104,15 +114,19 @@ function pintarDial(win, pred) {
     s += `<line class="marca${mayor ? '' : ' menor'}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
     if (mayor) { const [tx, ty] = punto(R + 36, a); s += `<text class="hora" x="${tx}" y="${ty}">${pad(h)}</text>`; }
   }
-  if (pred && !pred.sinDatos && pred.cuando > ahora) {
+  const quePred = pred?.tipo === 'dormir' ? 'dormir' : 'siesta';
+  if (actual && pred && !pred.sinDatos && pred.cuando > ahora) {
     const dur = pred.tipo === 'dormir' ? 90 : 50;
-    // franja suave (no es un registro) + bordes punteados + etiqueta por dentro del anillo
+    // franja suave (no es un registro) + bordes punteados + etiqueta curvada por dentro del anillo
     const fin = sumarMin(pred.cuando, dur);
     s += `<path class="arco prevista" d="${arco(R, pred.cuando, fin)}"/>`;
     s += `<path class="prevista-borde" d="${arco(R + 13, pred.cuando, fin)}"/><path class="prevista-borde" d="${arco(R - 13, pred.cuando, fin)}"/>`;
-    const medio = angulo(sumarMin(pred.cuando, dur / 2));
-    const [lx, ly] = punto(R - 31, medio);
-    s += `<text class="prevista-t" x="${lx.toFixed(1)}" y="${ly.toFixed(1)}">${pred.tipo === 'dormir' ? 'dormir' : 'siesta'} ≈ ${hm(pred.cuando)}</text>`;
+    s += textoCurvo('pred-camino', 'prevista-t', R - 24, angulo(sumarMin(pred.cuando, dur / 2)), `${quePred} ≈ ${hm(pred.cuando)}`);
+  } else if (actual && pred && !pred.sinDatos) {
+    // ya pasó la hora prevista y sigue despierto: borde punteado desde esa hora hasta ahora y «+X min»
+    const tarde = minEntre(pred.cuando, ahora);
+    if (tarde >= 1) s += `<path class="prevista-borde tarde" d="${arco(R + 13, pred.cuando, ahora)}"/><path class="prevista-borde tarde" d="${arco(R - 13, pred.cuando, ahora)}"/>`;
+    s += textoCurvo('pred-camino', 'prevista-t tarde', R - 24, angulo(tarde >= 2 ? sumarMin(pred.cuando, tarde / 2) : pred.cuando), `${quePred} · +${durTxt(tarde)}`);
   }
   dialEstado = { desde, hasta, ivs };
   // los tramos muy cortos (despertares, llanto) se dibujan con un mínimo de 6 min para que se vean
@@ -135,7 +149,8 @@ function pintarDial(win, pred) {
     const [nx, ny] = punto(R, angulo(ahora));
     s += `<circle class="ahora-halo" cx="${nx}" cy="${ny}" r="5"/><circle class="ahora" cx="${nx}" cy="${ny}" r="5"/>`;
   }
-  if (!ivs.length) s += `<text class="vacio-dial" x="${C}" y="${C + 70}">sin registros con hora</text>`;
+  // dentro del anillo vacío, abajo (antes estaba en medio y pisaba el texto del centro)
+  if (!ivs.length && !(actual && pred && !pred.sinDatos)) s += textoCurvo('vacio-camino', 'vacio-dial', R, Math.PI / 2, 'sin registros con hora');
   $('#dial').innerHTML = s;
 }
 // Toque en el reloj: no hace falta acertar en una raya fina. Se mira a qué hora corresponde el punto tocado
@@ -284,9 +299,9 @@ function panelHora(b, st) {
     </details>`, (cont) => {
     montarCampoHora(cont);
     const hecho = (t) => {
-      if (!t) { alert(FALTA_HORA); return; }
-      if (t > local()) { alert('La hora no puede ser futura.'); return; }
-      if (min && t < min) { alert('No puede ser antes de las ' + hm(min) + '.'); return; }
+      if (!t) { errorHoja(cont, FALTA_HORA); return; }
+      if (t > local()) { errorHoja(cont, 'La hora no puede ser futura.'); return; }
+      if (min && t < min) { errorHoja(cont, 'No puede ser antes de las ' + hm(min) + '.'); return; }
       cerrarHoja();
       ACC[b.accion](estadoActual(), t);
     };
@@ -379,7 +394,7 @@ function pintarProximo(st, pred) {
   const titulo = pred.tipo === 'dormir' ? 'Hora de dormir' : `Siesta ${pred.numero}`;
   el.innerHTML = `<div class="p-icono">${ico(pred.tipo === 'dormir' ? 'luna' : 'siesta')}</div>
     <div class="p-txt"><h2>${titulo}</h2>
-      <div class="p-hora">≈ ${hm(pred.cuando)}</div>
+      <div class="p-hora">≈ ${hm(pred.cuando)}${pred.cuando <= local() && minEntre(pred.cuando, local()) >= 1 ? ` <small class="p-tarde">+${durTxt(minEntre(pred.cuando, local()))}</small>` : ''}</div>
       <div class="p-det">ventana típica ${durTxt(pred.ventana)} · lleva ${durTxt(lleva)}</div>
       <div class="barra-prog${lleva > pred.ventana ? ' pasada' : ''}"><i style="width:${pct}%"></i></div>
     </div>`;
@@ -486,7 +501,7 @@ function pintarJornada(win, st) {
       <span class="vv-n">${v.enCurso ? 'ahora' : v.ultima ? 'antes de dormir' : 'ventana ' + v.n}</span>
       <b>${durTxt(v.min)}</b>
       <span class="vv-t">${v.tipica ? 'típica ' + durTxt(v.tipica) : '&nbsp;'}</span></div>`).join('');
-  const siestas = dj ? dj.siestas.map((s, i) => `<li><span>Siesta ${i + 1}</span><b>${hm(s.ini)}–${s.fin ? hm(s.fin) : (actual ? 'ahora' : '…')}</b><span>${s.fin ? durTxt(minEntre(s.ini, s.fin)) : actual && minEntre(s.ini, local()) <= ABIERTO_MAX_H * 60 ? durTxt(minEntre(s.ini, local())) : 'sin fin'}</span></li>`).join('') : '';
+  const siestas = dj ? dj.siestas.map((s, i) => `<li data-ev="${s.id}"><span>Siesta ${i + 1}</span><b>${hm(s.ini)}–${s.fin ? hm(s.fin) : (actual ? 'ahora' : '…')}</b><span>${s.fin ? durTxt(minEntre(s.ini, s.fin)) : actual && minEntre(s.ini, local()) <= ABIERTO_MAX_H * 60 ? durTxt(minEntre(s.ini, local())) : 'sin fin'}</span></li>`).join('') : '';
   $('#hoy').innerHTML = `<div class="tarjeta-cab"><h2>Día · ${nombreD(D)}</h2></div>
     ${d.despertar || dj ? `<div class="cifras">
       ${cifra(d.despertar || '—', 'se despertó')}
@@ -496,6 +511,8 @@ function pintarJornada(win, st) {
     ${siestas ? `<ul class="lista-siestas">${siestas}</ul>` : d.siestas != null ? `<p class="suave">${d.siestas} siesta${d.siestas === 1 ? '' : 's'} (el Excel no guarda las horas).</p>` : ''}
     ${vv.length ? `<div class="sub-titulo">Ventanas de vigilia</div><div class="ventanas">${chips}</div>` : ''}`
     : '<p class="vacio">El día de esta jornada aún no ha empezado.</p>'}`;
+  // tocar una siesta abre el editor, igual que los despertares y tomas de la noche
+  $('#hoy').querySelectorAll('[data-ev]').forEach((li) => { li.onclick = () => { const e = db.eventos.get(li.dataset.ev); if (!e) return; vibrar(); abrirEditor(e); }; });
 }
 
 // Cabecera de la jornada y navegación (flechas, deslizar el reloj, volver a hoy)
@@ -794,6 +811,39 @@ function abrirHoja(html, alMontar) {
   alMontar?.($('#hoja-cont'));
 }
 const cerrarHoja = () => hoja.close();
+// Error dentro del propio panel (en vez de alert(), que de noche sale blanco y deslumbra)
+function errorHoja(cont, texto) {
+  let p = cont.querySelector('.hoja-error');
+  if (!p) {
+    p = document.createElement('p');
+    p.className = 'hoja-error';
+    p.setAttribute('role', 'alert');
+    const botones = cont.querySelector('.fila-botones');
+    if (botones) botones.before(p); else cont.append(p);
+  }
+  p.textContent = texto;
+  p.classList.remove('sacudir'); void p.offsetWidth; p.classList.add('sacudir');
+  p.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  vibrar(30);
+}
+// Pregunta «¿seguro?» en la fila de botones del panel (en vez de confirm()). Devuelve true/false.
+function confirmarAqui(fila, texto, siTexto) {
+  const antes = [...fila.childNodes];
+  fila.classList.add('confirmar');
+  fila.innerHTML = `<p class="confirmar-txt">${esc(texto)}</p>
+    <button type="button" class="btn" data-r="no">Cancelar</button>
+    <button type="button" class="btn peligro-lleno" data-r="si">${esc(siTexto)}</button>`;
+  vibrar(10);
+  return new Promise((ok) => {
+    fila.querySelectorAll('[data-r]').forEach((b) => {
+      b.onclick = () => {
+        const si = b.dataset.r === 'si';
+        if (!si) { fila.classList.remove('confirmar'); fila.replaceChildren(...antes); }
+        ok(si);
+      };
+    });
+  });
+}
 hoja.addEventListener('click', (e) => { if (e.target === hoja) cerrarHoja(); });   // toque fuera
 (() => {                                                                           // arrastrar hacia abajo para cerrar
   let y0 = null;
@@ -866,9 +916,9 @@ function abrirEditor(e, nuevo = false) {
         const i = leerCampoHora(cont.querySelector('[data-campo=ini]'));
         const cf = cont.querySelector('[data-campo=fin]');
         const f = cerrarAhora ? local() : cf ? leerCampoHora(cf) : e.fin ?? null;
-        if (!i || (cf && !cerrarAhora && !f)) { alert(FALTA_HORA); return null; }
-        if (i > local() || (f && f > local())) { alert('La hora no puede ser futura.'); return null; }
-        if (tram() && f && !finValido(i, f)) { alert('El final no puede ser antes del inicio.'); return null; }
+        if (!i || (cf && !cerrarAhora && !f)) { errorHoja(cont, FALTA_HORA); return null; }
+        if (i > local() || (f && f > local())) { errorHoja(cont, 'La hora no puede ser futura.'); return null; }
+        if (tram() && f && !finValido(i, f)) { errorHoja(cont, 'El final no puede ser antes del inicio.'); return null; }
         const x = { ...e, tipo };
         delete x.t; delete x.ini; delete x.fin; delete x.como;
         if (tram()) { x.ini = i; x.fin = f; } else x.t = i;
@@ -879,7 +929,10 @@ function abrirEditor(e, nuevo = false) {
       const c = $('#ed-cerrar', cont);
       if (c) c.onclick = () => { const x = recoger(true); if (!x) return; guardar(x); vibrar(18); cerrarHoja(); pintar(); };
       const b = $('#ed-borrar', cont);
-      if (b) b.onclick = () => { if (!confirm('¿Borrar este registro?')) return; guardar({ ...e, borrado: true }); vibrar(25); cerrarHoja(); pintar(); };
+      if (b) b.onclick = async () => {
+        if (!(await confirmarAqui(b.parentElement, '¿Borrar este registro?', 'Sí, borrar'))) return;
+        guardar({ ...e, borrado: true }); vibrar(25); cerrarHoja(); pintar();
+      };
     });
   };
   render();
@@ -926,12 +979,23 @@ async function accionMenu(a) {
     const url = enlaceConfig();
     const texto = 'Enlace para configurar la app de sueño (no lo compartas con nadie más):';
     if (navigator.share) navigator.share({ title: 'Registro de sueño', text: texto, url }).catch(() => {});
-    else { try { await navigator.clipboard.writeText(url); alert('Enlace copiado.'); } catch (err) { prompt('Copia este enlace:', url); } }
+    else {
+      try { await navigator.clipboard.writeText(url); avisoTexto('Enlace copiado.'); }
+      catch (err) {                                  // sin portapapeles: el enlace en un cuadro para copiarlo a mano
+        abrirHoja(`<h3>Copia este enlace</h3><p class="suave">${esc(texto)}</p>
+          <textarea class="enlace-copiar" rows="4" readonly>${esc(url)}</textarea>`, (cont) => { const t = $('.enlace-copiar', cont); t.focus(); t.select(); });
+      }
+    }
   }
-  if (a === 'salir' && confirm('Se borrarán los datos guardados en este móvil (no los del servidor). ¿Seguro?')) {
-    if (db.pendientes.size && !confirm(`Hay ${db.pendientes.size} registros sin enviar que se perderán. ¿Seguir?`)) return;
-    borrarTodo();
-    location.reload();
+  if (a === 'salir') {
+    const n = db.pendientes.size;
+    abrirHoja(`<h3><span class="r-ico" style="--c:var(--peligro)">${ico('salir')}</span>Cerrar sesión</h3>
+      <p>Se borrarán los datos guardados en este móvil (no los del servidor).</p>
+      ${n ? `<p class="hoja-error">Hay ${n === 1 ? '1 registro sin enviar que se perderá' : n + ' registros sin enviar que se perderán'}.</p>` : ''}
+      <div class="fila-botones"><button type="button" class="btn" id="sa-no">Cancelar</button><button type="button" class="btn peligro-lleno" id="sa-si">Sí, cerrar sesión</button></div>`, (cont) => {
+      $('#sa-no', cont).onclick = cerrarHoja;
+      $('#sa-si', cont).onclick = () => { borrarTodo(); location.reload(); };
+    });
   }
 }
 

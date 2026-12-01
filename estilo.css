@@ -102,6 +102,8 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--acento); ou
 #dial .arco.prevista { stroke: var(--acento); stroke-width: 26; opacity: .2; stroke-linecap: butt; }
 #dial .prevista-borde { fill: none; stroke: var(--acento); stroke-width: 1.5; stroke-dasharray: 3 3; opacity: .7; }
 #dial .prevista-t { fill: var(--acento); font-size: 11px; font-weight: 800; text-anchor: middle; dominant-baseline: central; font-family: inherit; }
+#dial .prevista-borde.tarde { stroke: var(--llanto); opacity: .8; }
+#dial .prevista-t.tarde { fill: var(--llanto); }
 #dial .arco.viejo { opacity: .45; }
 #dial .arco.vivo { filter: drop-shadow(0 0 8px currentColor); animation: brillo 2.4s ease-in-out infinite; }
 #dial .arco.siesta.vivo { color: var(--siesta); }
@@ -147,9 +149,6 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--acento); ou
 .principal-btn:active, .sec-btn:active { transform: scale(.95); }
 .onda { position: absolute; border-radius: 50%; background: rgba(255, 255, 255, .45); transform: scale(0); animation: onda .6s ease-out forwards; pointer-events: none; }
 @keyframes onda { to { transform: scale(4); opacity: 0; } }
-.lados { display: flex; gap: 8px; }
-.lados button { flex: 1; padding: 9px 6px; border-radius: 999px; border: 1px solid var(--borde); background: var(--vidrio); color: var(--suave); font: inherit; font-size: 13.5px; font-weight: 700; }
-.lados button.on { border-color: var(--toma); color: var(--toma); background: rgba(95, 224, 176, .10); }
 
 /* ---------- tarjetas ---------- */
 .tarjeta {
@@ -172,6 +171,7 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--acento); ou
 .proximo .p-icono svg { width: 26px; height: 26px; }
 .proximo .p-txt { flex: 1; }
 .proximo .p-hora { font-size: 22px; font-weight: 800; }
+.proximo .p-tarde { font-size: 14px; color: var(--llanto); }
 .proximo .p-det { color: var(--suave); font-size: 13px; font-weight: 600; }
 .barra-prog { height: 6px; border-radius: 99px; background: rgba(255, 255, 255, .08); margin-top: 8px; overflow: hidden; }
 .barra-prog i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--toma), var(--acento)); transition: width .6s ease; }
@@ -251,6 +251,15 @@ dialog.hoja::backdrop { background: rgba(3, 4, 15, .55); backdrop-filter: blur(3
 .pastillas button.on { color: #17142e; background: var(--acento); border-color: transparent; }
 .fila-botones { display: flex; gap: 10px; margin-top: 18px; }
 .fila-botones .btn { margin: 0; }
+/* errores y confirmaciones dentro del panel (sustituyen a alert()/confirm(), que salen blancos) */
+.hoja-error { margin: 14px 0 0; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--peligro) 14%, transparent); color: var(--peligro); font-weight: 700; font-size: 14px; }
+.sacudir { animation: sacudir .35s ease; }
+@keyframes sacudir { 20%, 60% { transform: translateX(-5px); } 40%, 80% { transform: translateX(5px); } }
+.fila-botones.confirmar { flex-wrap: wrap; }
+.confirmar-txt { flex-basis: 100%; margin: 0 0 2px; font-weight: 700; }
+.fila-botones.confirmar .btn { flex: 1 1 0; width: auto; }
+.btn.peligro-lleno { background: var(--peligro); border-color: transparent; color: #fff; }
+.enlace-copiar { width: 100%; margin-top: 12px; font: inherit; font-size: 13px; word-break: break-all; }
 .interruptor { display: flex; align-items: center; justify-content: space-between; padding: 14px 0; font-weight: 700; color: var(--texto); font-size: 16px; }
 .interruptor input { appearance: none; -webkit-appearance: none; width: 50px; height: 30px; margin: 0; padding: 0; border-radius: 99px; background: rgba(255, 255, 255, .15); position: relative; border: 0; transition: background .2s; }
 .interruptor input::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: transform .2s; }
@@ -328,12 +337,14 @@ dialog.hoja::backdrop { background: rgba(3, 4, 15, .55); backdrop-filter: blur(3
 .nav-jornada .j-txt small { display: block; color: var(--suave); font-size: 12px; font-weight: 600; }
 #dial .inicio { fill: var(--cielo-2); stroke: var(--noche); stroke-width: 2.5; }
 #dial .inicio-luna { fill: var(--noche); }
-#dial .vacio-dial { fill: var(--tenue); font-size: 12px; font-weight: 700; text-anchor: middle; font-family: inherit; }
+#dial .vacio-dial { fill: var(--tenue); font-size: 12px; font-weight: 700; text-anchor: middle; dominant-baseline: central; font-family: inherit; }
 .total-grande { font-size: 40px; font-weight: 800; letter-spacing: -.02em; color: var(--acento); font-variant-numeric: tabular-nums; }
 .reparto { display: flex; gap: 14px; flex-wrap: wrap; color: var(--suave); font-size: 13px; font-weight: 700; margin: 2px 0 4px; }
 .reparto span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; background: var(--c); }
 .lista-siestas { list-style: none; margin: 14px 0 0; padding: 0; }
 .lista-siestas li { display: flex; gap: 10px; align-items: baseline; padding: 8px 0; border-top: 1px solid var(--borde); }
+.lista-siestas li[data-ev] { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.lista-siestas li[data-ev]:active { background: var(--vidrio); }
 .lista-siestas li span:first-child { color: var(--suave); font-weight: 700; font-size: 13px; width: 66px; }
 .lista-siestas li b { flex: 1; font-variant-numeric: tabular-nums; }
 .lista-siestas li span:last-child { color: var(--siesta); font-weight: 800; }

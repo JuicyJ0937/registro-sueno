@@ -8,7 +8,6 @@ export const NOMBRES = {
   despertar: 'Se despertó', a_la_cuna: 'A la cuna', llanto: 'Llanto', dormido: 'Se durmió',
   siesta: 'Siesta', despertar_noche: 'Despertar nocturno', toma: 'Toma',
 };
-export const LADOS = ['pecho izq', 'pecho dcha', 'biberón'];
 export const COMO = ['cuna', 'brazos', 'cochecito', 'coche', 'otro'];
 
 // ---------- utilidades de tiempo ----------
