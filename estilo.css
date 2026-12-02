@@ -20,8 +20,8 @@
   font-family: Nunito, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 }
 body.fase-noche { --cielo-1: #070a1d; --cielo-2: #121a44; --cielo-3: #1d2160; --acento: #9d93ff; --astro: #e9e6ff; --astro-brillo: rgba(180, 170, 255, .35); }
-body.fase-acostando { --cielo-1: #120c26; --cielo-2: #2c1a47; --cielo-3: #5a2c58; --acento: #ffab8a; --astro: #ffc7a0; --astro-brillo: rgba(255, 150, 120, .35); }
-body.fase-dia { --cielo-1: #0d1a36; --cielo-2: #183463; --cielo-3: #28548c; --acento: #ffc46b; --astro: #ffd98a; --astro-brillo: rgba(255, 200, 110, .40); }
+body.fase-acostando { --tenue: #b8a9d4; --cielo-1: #120c26; --cielo-2: #2c1a47; --cielo-3: #5a2c58; --acento: #ffab8a; --astro: #ffc7a0; --astro-brillo: rgba(255, 150, 120, .35); }
+body.fase-dia { --suave: #d6dbf5; --tenue: #c3c9ec; --cielo-1: #0d1a36; --cielo-2: #183463; --cielo-3: #28548c; --acento: #ffc46b; --astro: #ffd98a; --astro-brillo: rgba(255, 200, 110, .40); }
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -51,6 +51,8 @@ body.fase-noche .astro { background: radial-gradient(circle at 40% 40%, var(--as
 #estrellas i { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: #fff; opacity: 0; animation: titilar 4s ease-in-out infinite; }
 body.fase-noche #estrellas i { opacity: .6; }
 body.fase-acostando #estrellas i { opacity: .25; }
+/* de día las estrellas no se ven: sin animación (ahorra batería) */
+body.fase-dia #estrellas i { animation: none; }
 @keyframes titilar { 0%, 100% { transform: scale(1); filter: brightness(.6); } 50% { transform: scale(1.6); filter: brightness(1.4); } }
 
 /* ---------- formularios y botones ---------- */
@@ -104,7 +106,6 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--acento); ou
 #dial .prevista-t { fill: var(--acento); font-size: 11px; font-weight: 800; text-anchor: middle; dominant-baseline: central; font-family: inherit; }
 #dial .prevista-borde.tarde { stroke: var(--llanto); opacity: .8; }
 #dial .prevista-t.tarde { fill: var(--llanto); }
-#dial .arco.viejo { opacity: .45; }
 #dial .arco.vivo { filter: drop-shadow(0 0 8px currentColor); animation: brillo 2.4s ease-in-out infinite; }
 #dial .arco.siesta.vivo { color: var(--siesta); }
 #dial .arco.noche.vivo { color: var(--noche); }
@@ -178,15 +179,6 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--acento); ou
 .barra-prog.pasada i { background: linear-gradient(90deg, var(--despierto), var(--llanto)); }
 
 /* línea del día */
-.linea { margin-top: 14px; }
-.linea .l-cab { display: flex; justify-content: space-between; color: var(--tenue); font-size: 10.5px; font-weight: 800; margin-bottom: 4px; }
-.linea .l-barra { position: relative; height: 22px; border-radius: 8px; background: rgba(255, 255, 255, .05); overflow: hidden; }
-.linea .l-barra i { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
-.linea .l-barra i.siesta { background: var(--siesta); }
-.linea .l-barra i.noche { background: var(--noche); }
-.linea .l-barra i.desp { background: var(--despierto); }
-.linea .l-barra i.toma { background: var(--toma); top: 30%; bottom: 30%; min-width: 4px; border-radius: 99px; }
-.linea .l-barra i.ahora { background: #fff; width: 2px; box-shadow: 0 0 6px #fff; }
 .leyenda { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 10px; color: var(--suave); font-size: 12px; font-weight: 600; }
 .leyenda span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; background: var(--c); vertical-align: -1px; }
 
@@ -197,6 +189,10 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--acento); ou
 .grafico .barra-d { fill: var(--siesta); opacity: .75; }
 .grafico text { fill: var(--suave); font-size: 10px; font-weight: 700; font-family: inherit; text-anchor: middle; }
 .grafico .valor { fill: var(--texto); font-size: 10.5px; }
+.grafico .valor.dentro { fill: #17142e; font-size: 10px; pointer-events: none; }
+.grafico .toque { fill: transparent; cursor: pointer; }
+.grafico .toque:active { fill: rgba(255, 255, 255, .06); }
+.nota-toque { margin: 6px 0 0; font-size: 12px; text-align: center; }
 .grafico .ref { stroke: rgba(255, 255, 255, .12); stroke-dasharray: 3 4; }
 .vacio { color: var(--suave); font-size: 14px; padding: 6px 0 2px; }
 
@@ -244,6 +240,8 @@ dialog.hoja::backdrop { background: rgba(3, 4, 15, .55); backdrop-filter: blur(3
 .campo-hora .ch-hora { display: flex; align-items: baseline; justify-content: center; gap: 10px; margin: 6px 0 10px; }
 .campo-hora .ch-hora input[type=time] { width: auto; margin: 0; padding: 0 4px; background: none; border: 0; font-size: 40px; font-weight: 800; text-align: center; letter-spacing: -.02em; }
 .campo-hora .ch-cab select { width: auto; margin: 0; padding: 6px 10px; font-size: 14px; border-radius: 10px; }
+.campo-hora .ch-fecha { display: block; width: 100%; margin: 8px 0 0; font-size: 16px; color-scheme: dark; }
+.campo-hora .ch-fecha[hidden] { display: none; }
 .pasos { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
 .pasos button { padding: 9px 0; border-radius: 12px; border: 1px solid var(--borde); background: var(--vidrio); color: var(--texto); font: inherit; font-size: 13px; font-weight: 800; }
 .pastillas { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
@@ -310,8 +308,10 @@ dialog.hoja::backdrop { background: rgba(3, 4, 15, .55); backdrop-filter: blur(3
 .grafico-h .movil { fill: none; stroke: var(--acento); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; opacity: .9; }
 .grafico-h .ref, .grafico-s .ref { stroke: rgba(255, 255, 255, .15); stroke-dasharray: 3 4; }
 .grafico-h text, .grafico-s text { fill: var(--suave); font-size: 10px; font-weight: 700; font-family: inherit; text-anchor: middle; }
-.grafico-h .ref-t { text-anchor: end; fill: var(--tenue); }
 .grafico-s .valor { fill: var(--texto); font-size: 10.5px; }
+.grafico-s .incompleta { opacity: .5; stroke: currentColor; stroke-width: 1.2; stroke-dasharray: 3 3; color: var(--texto); }
+.grafico-s .n-noches { font-size: 9px; font-weight: 600; fill: var(--tenue); }
+.nota-semanas { margin: 6px 0 0; font-size: 12px; }
 .detalle { display: block; width: 100%; margin-top: 10px; padding: 10px 12px; text-align: left; border-radius: 14px; border: 1px solid var(--borde); background: rgba(0, 0, 0, .18); color: var(--texto); font: inherit; font-size: 14px; }
 .detalle b { display: inline-block; }
 .detalle span { color: var(--acento); font-weight: 800; float: right; }

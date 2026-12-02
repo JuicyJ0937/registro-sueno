@@ -1,6 +1,6 @@
 // Pantalla de la app de registro de sueño. La lógica de datos está en datos.js.
 import {
-  TRAMOS, NOMBRES, COMO, mediana, historico, filaAObj, pad, local, fecha, hm, hoyStr, masDias, sumarMin, minEntre, durTxt, durCorta,
+  TRAMOS, NOMBRES, COMO, mediana, historico, pad, local, fecha, hm, hoyStr, masDias, sumarMin, minEntre, durTxt, durCorta,
   ini, abierto, cerrarAbiertos, ABIERTO_MAX_H, leerLS, escribirLS, db, onCambio, vivos, guardar, cambiar, guardarFicha, estadoActual, jornada,
   prediccion, derivarNoche, enviar, recibir, probarConexion, guardarConfig, borrarTodo,
 } from './datos.js';
@@ -10,6 +10,14 @@ import { finValido } from './derivar.js';
 const $ = (s, raiz = document) => raiz.querySelector(s);
 const vibrar = (ms = 12) => { try { navigator.vibrate?.(ms); } catch (e) { /* sin vibración */ } };
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// Fase del cielo (noche / acostando / dia): pone la clase y pinta la barra de arriba del móvil con el color de arriba del cielo
+function ponerFase(f) {
+  const clase = 'fase-' + f;
+  if (document.body.className === clase) return;
+  document.body.className = clase;
+  const color = getComputedStyle(document.body).getPropertyValue('--cielo-1').trim();
+  if (color) document.querySelector('meta[name=theme-color]')?.setAttribute('content', color);
+}
 
 // ---------- iconos (trazo, 24×24) ----------
 const P = {
@@ -27,6 +35,8 @@ const P = {
   compartir: '<path d="M12 15V3.5M7.5 8 12 3.5 16.5 8M5 12.5v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>',
   sync: '<path d="M20 11a8 8 0 0 0-14.3-4.6M4 5v4h4M4 13a8 8 0 0 0 14.3 4.6M20 19v-4h-4"/>',
   salir: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 16.5 14.5 12 10 7.5M14.5 12H4"/>',
+  ajustes: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
+  grafica: '<path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-3"/>',
   nota: '<path d="M5 4h10l4 4v12H5z"/><path d="M8.5 12h7M8.5 16h5"/>',
 };
 const ico = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${P[n]}</svg>`;
@@ -239,7 +249,7 @@ function pintarCentro(st) {
   const clave = st.modo + (st.llanto ? '+' : '');
   if (modoAnterior && modoAnterior !== clave) { const c = $('#centro'); c.classList.remove('cambio'); void c.offsetWidth; c.classList.add('cambio'); }
   modoAnterior = clave;
-  document.body.className = 'fase-' + (st.modo === 'siesta' ? 'dia' : st.fase);
+  ponerFase(st.modo === 'siesta' ? 'dia' : st.fase);
 }
 
 // ---------- acciones ----------
@@ -383,7 +393,6 @@ function pintarAcciones(st) {
 
 // ---------- tarjetas ----------
 const cifra = (v, t, cls = '') => `<div class="cifra ${cls}"><b>${v}</b><span>${t}</span></div>`;
-const paraDerivar = () => cerrarAbiertos(vivos());
 
 function pintarProximo(st, pred) {
   const el = $('#proximo');
@@ -535,7 +544,7 @@ function pintarTendencia() {
   for (let k = 7; k >= 1; k--) {
     const D = masDias(hoy, -k);
     const r = hist.get(D) || {};
-    noches.push({ D, noche: r.sueno_noche_min ?? null, dia: r.sueno_dia_min ?? null, mala: r.noche_mala });
+    noches.push({ D, r, noche: r.sueno_noche_min ?? null, dia: r.sueno_dia_min ?? null, mala: r.noche_mala });
   }
   const con = noches.filter((x) => x.noche != null);
   if (con.length < 2) {
@@ -548,19 +557,27 @@ function pintarTendencia() {
   const media = Math.round(con.reduce((a, x) => a + x.noche, 0) / con.length);
   let s = `<line class="ref" x1="0" x2="${W}" y1="${base - esc_(media)}" y2="${base - esc_(media)}"/>`;
   noches.forEach((x, i) => {
-    const cx = i * ancho + ancho / 2, w = ancho * .52;
+    const cx = i * ancho + ancho / 2, w = ancho * .64;   // ancha: la cifra cabe dentro
     const dia = ['do', 'lu', 'ma', 'mi', 'ju', 'vi', 'sá'][new Date(x.D + 'T12:00:00').getDay()];
     if (x.noche != null) {
       const hN = esc_(x.noche), hD = esc_(x.dia || 0);
       s += `<rect class="barra-n${x.mala ? ' mala' : ''}" x="${cx - w / 2}" y="${base - hN}" width="${w}" height="${hN}" rx="6"/>`;
       if (hD) s += `<rect class="barra-d" x="${cx - w / 2}" y="${base - hN - hD - 2}" width="${w}" height="${hD}" rx="5"/>`;
-      s += `<text class="valor" x="${cx}" y="${base - hN - hD - 8}">${durCorta(x.noche)}</text>`;
+      // la cifra es solo la noche: va dentro de la barra azul (o encima si es muy baja), no sobre las siestas
+      s += hN >= 22
+        ? `<text class="valor dentro" x="${cx}" y="${base - hN + 13}">${durCorta(x.noche)}</text>`
+        : `<text class="valor" x="${cx}" y="${base - hN - hD - 8}">${durCorta(x.noche)}</text>`;
     }
     s += `<text x="${cx}" y="${base + 16}">${dia}</text><text x="${cx}" y="${base + 28}">${x.D.slice(8)}</text>`;
+    if (x.noche != null) s += `<rect class="toque" data-i="${i}" x="${i * ancho}" y="0" width="${ancho}" height="${H}"><title>Ver el ${x.D.slice(8)}</title></rect>`;
   });
-  $('#tendencia').innerHTML = `<div class="tarjeta-cab"><h2>Últimas noches</h2><span class="suave">media ${durTxt(media)}</span></div>
+  $('#tendencia').innerHTML = `<div class="tarjeta-cab"><h2>Últimas noches</h2><span class="suave">media noche ${durTxt(media)}</span></div>
     <svg class="grafico" viewBox="0 0 ${W} ${H}">${s}</svg>
-    <div class="leyenda"><span style="--c:var(--noche)">sueño nocturno</span><span style="--c:var(--siesta)">siestas del día</span><span style="--c:var(--llanto)">noche mala</span></div>`;
+    <div class="leyenda"><span style="--c:var(--noche)">noche (cifra)</span><span style="--c:var(--siesta)">siestas de ese día</span><span style="--c:var(--llanto)">noche mala</span></div>
+    <p class="suave nota-toque">Toca una barra para ver ese día.</p>`;
+  $('#tendencia').querySelectorAll('.toque').forEach((t) => {
+    t.onclick = () => { const x = noches[t.dataset.i]; vibrar(8); abrirNoche(x.D, x.r); };
+  });
 }
 
 function pintarRegistro() {
@@ -651,7 +668,7 @@ function pintarCentroPasado(win, st) {
   $('#c-tiempo').textContent = durTxt(j.total);
   $('#c-tiempo').classList.add('total');
   $('#c-sub').innerHTML = `noche ${durTxt(j.nocheMin)} · siestas ${durTxt(j.diaMin)}`;
-  document.body.className = 'fase-noche';
+  ponerFase('noche');
 }
 
 function pintar() {
@@ -862,30 +879,70 @@ hoja.addEventListener('click', (e) => { if (e.target === hoja) cerrarHoja(); });
   });
 })();
 
-// Campo de hora: día (hoy/ayer/…) + hora con pasos rápidos
+// Campo de hora: día (última semana + «Otro día…» con calendario) + hora con pasos rápidos
+const OTRO_DIA = 'otro';
+function nombreDia(d) {
+  if (d === hoyStr()) return 'Hoy';
+  if (d === masDias(hoyStr(), -1)) return 'Ayer';
+  const f = new Date(d + 'T12:00:00');
+  const opc = d < masDias(hoyStr(), -6) ? { weekday: 'short', day: 'numeric', month: 'short' } : { weekday: 'short', day: 'numeric' };
+  return f.toLocaleDateString('es-ES', opc);
+}
+// Pone el día d en el desplegable (añadiéndolo si no está, en su sitio por fecha) y lo deja elegido
+function ponerDia(sel, d) {
+  if (![...sel.options].some((o) => o.value === d)) {
+    const op = new Option(nombreDia(d), d);
+    const antes = [...sel.options].find((o) => o.value === OTRO_DIA || o.value < d);
+    sel.insertBefore(op, antes || null);
+  }
+  sel.value = d;
+  sel.dataset.prev = d;
+}
 function campoHora(id, etiqueta, valor) {
   const v = valor || local();
   const dia = v.slice(0, 10);
-  const opciones = [0, -1, -2].map((k) => masDias(hoyStr(), k));
+  const opciones = [0, -1, -2, -3, -4, -5, -6].map((k) => masDias(hoyStr(), k));
   if (!opciones.includes(dia)) opciones.push(dia);
-  const nombre = (d) => (d === hoyStr() ? 'Hoy' : d === masDias(hoyStr(), -1) ? 'Ayer' : new Date(d + 'T12:00:00').toLocaleDateString('es-ES', { weekday: 'short', day: 'numeric' }));
+  opciones.sort().reverse();
   return `<div class="campo-hora" data-campo="${id}">
-    <div class="ch-cab"><span>${etiqueta}</span><select class="ch-dia">${opciones.map((d) => `<option value="${d}" ${d === dia ? 'selected' : ''}>${nombre(d)}</option>`).join('')}</select></div>
+    <div class="ch-cab"><span>${etiqueta}</span><select class="ch-dia" data-prev="${dia}">${opciones.map((d) => `<option value="${d}" ${d === dia ? 'selected' : ''}>${nombreDia(d)}</option>`).join('')}<option value="${OTRO_DIA}">Otro día…</option></select></div>
+    <input type="date" class="ch-fecha" hidden max="${hoyStr()}" aria-label="Elige el día">
     <div class="ch-hora"><input type="time" class="ch-t" value="${v.slice(11, 16)}"></div>
     <div class="pasos">${[-15, -5, -1, 1, 5, 15].map((m) => `<button type="button" data-m="${m}">${m > 0 ? '+' : '−'}${Math.abs(m)}</button>`).join('')}</div>
   </div>`;
 }
 function montarCampoHora(cont) {
   cont.querySelectorAll('.campo-hora').forEach((c) => {
+    const sel = c.querySelector('.ch-dia'), cal = c.querySelector('.ch-fecha');
+    // Al cambiar el día de inicio, el final se mueve los mismos días (si no, una siesta de hace 10 días acabaría hoy)
+    const moverFin = (antes, ahora) => {
+      const cf = c.dataset.campo === 'ini' && cont.querySelector('[data-campo=fin] .ch-dia');
+      if (!cf || antes === ahora) return;
+      const salto = Math.round((new Date(ahora + 'T12:00:00') - new Date(antes + 'T12:00:00')) / 864e5);
+      const nuevo = masDias(cf.value, salto);
+      if (nuevo <= hoyStr()) ponerDia(cf, nuevo);
+    };
+    sel.onchange = () => {
+      if (sel.value !== OTRO_DIA) { moverFin(sel.dataset.prev, sel.value); sel.dataset.prev = sel.value; cal.hidden = true; return; }
+      sel.value = sel.dataset.prev;                // hasta que se elija fecha, sigue el día de antes
+      cal.max = hoyStr();
+      cal.value = sel.dataset.prev;
+      cal.hidden = false;
+      try { cal.showPicker(); } catch { cal.focus(); }
+    };
+    cal.onchange = () => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(cal.value) || cal.value > hoyStr()) return;
+      moverFin(sel.dataset.prev, cal.value);
+      ponerDia(sel, cal.value);
+      cal.hidden = true;
+    };
     c.querySelectorAll('.pasos button').forEach((b) => {
       b.onclick = () => {
         vibrar(6);
         const v = leerCampoHora(c) || local();   // hora borrada: los pasos parten de ahora
         const n = sumarMin(v, Number(b.dataset.m));
         c.querySelector('.ch-t').value = n.slice(11, 16);
-        const sel = c.querySelector('.ch-dia');
-        if (![...sel.options].some((o) => o.value === n.slice(0, 10))) sel.insertAdjacentHTML('beforeend', `<option value="${n.slice(0, 10)}">${n.slice(0, 10)}</option>`);
-        sel.value = n.slice(0, 10);
+        ponerDia(sel, n.slice(0, 10));
       };
     });
   });
@@ -970,6 +1027,8 @@ function abrirFicha(dia) {
 function abrirMenu() {
   abrirHoja(`<h3>Opciones</h3><div class="menu-lista">
       <button data-a="nuevo">${ico('mas')} Añadir un registro olvidado</button>
+      ${urlDash() ? `<button data-a="dash">${ico('grafica')} Abrir el dashboard</button>` : ''}
+      <button data-a="ajustes">${ico('ajustes')} Ajustes: nombres y dashboard</button>
       <button data-a="compartir">${ico('compartir')} Compartir configuración con la otra persona</button>
       <button data-a="sync">${ico('sync')} Sincronizar ahora</button>
       <button data-a="salir" class="peligro">${ico('salir')} Cerrar sesión en este móvil</button>
@@ -981,6 +1040,8 @@ async function accionMenu(a) {
   cerrarHoja();
   if (a === 'nuevo') abrirEditor({ tipo: 'siesta', ini: sumarMin(local(), -30), fin: null }, true);
   if (a === 'sync') await sincronizarAhora();
+  if (a === 'dash') window.open(urlDash(), '_blank', 'noopener');
+  if (a === 'ajustes') abrirAjustes();
   if (a === 'compartir') {
     const url = enlaceConfig();
     const texto = 'Enlace para configurar la app de sueño (no lo compartas con nadie más):';
@@ -1005,6 +1066,38 @@ async function accionMenu(a) {
   }
 }
 
+// Enlace del dashboard: solo https (viene de la configuración de este móvil, no del código público)
+const esUrlDash = (u) => /^https:\/\/[^\s"'<>]+$/.test(u || '');
+const urlDash = () => (esUrlDash(db.cfg?.dash) ? db.cfg.dash : '');
+
+// Ajustes: cambiar nombres y enlace del dashboard sin cerrar sesión (no toca registros ni el servidor)
+function abrirAjustes() {
+  const c = db.cfg;
+  abrirHoja(`<h3><span class="r-ico" style="--c:var(--acento)">${ico('ajustes')}</span>Ajustes</h3>
+    <label>Tu nombre <input id="aj-autor" value="${esc(c.autor || '')}" placeholder="Papá, Mamá…" autocomplete="off"></label>
+    <p class="suave">Sale en los registros nuevos («Registrado por…»). Los ya guardados no cambian.</p>
+    <label>Nombre del bebé <input id="aj-bebe" value="${esc(c.bebe || '')}" autocomplete="off"></label>
+    <label>Enlace del dashboard <input id="aj-dash" type="url" value="${esc(c.dash || '')}" placeholder="https://claude.ai/…" autocomplete="off"></label>
+    <p class="suave">Opcional. Con él aparece «Abrir el dashboard» en el menú, y viaja en el enlace de «Compartir configuración».</p>
+    <div class="fila-botones"><button type="button" class="btn" id="aj-no">Cancelar</button><button type="button" class="btn primario" id="aj-si">Guardar</button></div>`, (cont) => {
+    $('#aj-no', cont).onclick = cerrarHoja;
+    $('#aj-si', cont).onclick = () => {
+      const autor = $('#aj-autor', cont).value.trim(), bebe = $('#aj-bebe', cont).value.trim(), dash = $('#aj-dash', cont).value.trim();
+      if (dash && !esUrlDash(dash)) { errorHoja(cont, 'El enlace del dashboard tiene que empezar por https://'); return; }
+      const nueva = { ...c, autor, bebe };
+      if (dash) nueva.dash = dash; else delete nueva.dash;
+      guardarConfig(nueva);
+      escribirLS('autor', autor);
+      vibrar(18); cerrarHoja(); ponerTitulo(); pintar();
+      avisoTexto('Ajustes guardados.');
+    };
+  });
+}
+function ponerTitulo() {
+  $('#titulo').textContent = db.cfg.bebe || 'Registro';
+  document.title = 'Sueño' + (db.cfg.bebe ? ' de ' + db.cfg.bebe : '');
+}
+
 // ---------- configuración ----------
 function leerEnlaceConfig() {
   const m = location.hash.match(/cfg=([^&]+)/);
@@ -1013,7 +1106,8 @@ function leerEnlaceConfig() {
 }
 function enlaceConfig() {
   const { url, token, bebe } = db.cfg;
-  const datos = btoa(unescape(encodeURIComponent(JSON.stringify({ url, token, bebe })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const dash = urlDash() || undefined;
+  const datos = btoa(unescape(encodeURIComponent(JSON.stringify({ url, token, bebe, dash })))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   return location.origin + location.pathname + '#cfg=' + datos;
 }
 async function configurar(c) {
@@ -1036,7 +1130,9 @@ function pantallaConfig() {
   $('#cfg-guardar').onclick = () => {
     const autor = $('#cfg-autor').value.trim();
     escribirLS('autor', autor);
-    configurar({ url: $('#cfg-url').value.trim(), token: $('#cfg-token').value.trim(), autor, bebe: $('#cfg-bebe').value.trim() });
+    const c = { url: $('#cfg-url').value.trim(), token: $('#cfg-token').value.trim(), autor, bebe: $('#cfg-bebe').value.trim() };
+    if (esUrlDash(enlace?.dash)) c.dash = enlace.dash;   // el enlace de configuración puede traer el del dashboard
+    configurar(c);
   };
   $('#cfg-demo').onclick = () => configurar({ url: 'demo', token: '', autor: $('#cfg-autor').value.trim() || 'demo', bebe: $('#cfg-bebe').value.trim() || 'Bebé' });
 }
@@ -1045,8 +1141,7 @@ function arrancar() {
   if (!db.cfg) return pantallaConfig();
   $('#config').hidden = true;
   $('#principal').hidden = false;
-  $('#titulo').textContent = db.cfg.bebe || 'Registro';
-  document.title = 'Sueño' + (db.cfg.bebe ? ' de ' + db.cfg.bebe : '');
+  ponerTitulo();
   pintar();
   enviar();
   recibir();

@@ -145,22 +145,27 @@ export function pintarHistorial(cont, { abrirNoche, abrirJornada } = {}) {
     if (!semanas.has(lunes)) semanas.set(lunes, []);
     semanas.get(lunes).push(aMin(M, r[M.k]));
   }
-  const ultimas = [...semanas.entries()].slice(-10).map(([l, xs]) => ({ l, v: media(xs), n: xs.filter((x) => x != null).length }));
+  const ultimas = [...semanas.entries()].slice(-10).map(([l, xs]) => ({ l, v: media(xs), n: xs.length }));   // n = noches registradas esa semana
   const vs = ultimas.map((s) => s.v).filter((v) => v != null);
   let lo2 = vs.length ? Math.min(...vs) : 0, hi2 = vs.length ? Math.max(...vs) : 1;
   if (M.t === 'hora') { lo2 -= 15; hi2 += 15; } else { lo2 = Math.min(0, lo2); hi2 = hi2 * 1.1 || 1; }
   const y2 = (v) => 120 - ((v - lo2) / (hi2 - lo2 || 1)) * 96;
   const aw = W / Math.max(1, ultimas.length);
   let svg2 = '';
+  // semana incompleta (menos de 7 noches registradas): más tenue, borde de rayas y «N n.» debajo
+  const hayIncompletas = ultimas.some((s) => s.v != null && s.n < 7);
   ultimas.forEach((s, i) => {
     const cx = i * aw + aw / 2, w = aw * .55;
+    const inc = s.v != null && s.n < 7;
+    const cls = `${i === ultimas.length - 1 ? ' sel' : ''}${inc ? ' incompleta' : ''}`;
     if (s.v != null) {
       svg2 += M.t === 'hora'
-        ? `<circle class="punto${i === ultimas.length - 1 ? ' sel' : ''}" cx="${cx}" cy="${y2(s.v)}" r="5"/>`
-        : `<rect class="barra${i === ultimas.length - 1 ? ' sel' : ''}" x="${cx - w / 2}" y="${y2(s.v)}" width="${w}" height="${120 - y2(s.v)}" rx="5"/>`;
+        ? `<circle class="punto${cls}" cx="${cx}" cy="${y2(s.v)}" r="5"/>`
+        : `<rect class="barra${cls}" x="${cx - w / 2}" y="${y2(s.v)}" width="${w}" height="${120 - y2(s.v)}" rx="5"/>`;
       svg2 += `<text class="valor" x="${cx}" y="${y2(s.v) - 7}">${fmt(M, s.v, true)}</text>`;
     }
     svg2 += `<text class="eje" x="${cx}" y="136">${Number(s.l.slice(8))}/${Number(s.l.slice(5, 7))}</text>`;
+    if (inc) svg2 += `<text class="eje n-noches" x="${cx}" y="149">${s.n} n.</text>`;
   });
 
   // ---- lista de noches ----
@@ -186,7 +191,8 @@ export function pintarHistorial(cont, { abrirNoche, abrirJornada } = {}) {
     </section>
     <section class="tarjeta">
       <div class="tarjeta-cab"><h2>Por semanas</h2><span class="suave">${esc(M.n.toLowerCase())}</span></div>
-      ${vs.length ? `<svg class="grafico-s" viewBox="0 0 ${W} 145">${svg2}</svg>` : `<p class="vacio">No hay datos de «${esc(M.n.toLowerCase())}» en las últimas semanas.</p>`}
+      ${vs.length ? `<svg class="grafico-s" viewBox="0 0 ${W} ${hayIncompletas ? 155 : 145}">${svg2}</svg>` : `<p class="vacio">No hay datos de «${esc(M.n.toLowerCase())}» en las últimas semanas.</p>`}
+      ${vs.length && hayIncompletas ? '<p class="suave nota-semanas">Más tenues: semanas con menos de 7 noches registradas («5 n.» = 5 noches).</p>' : ''}
     </section>
     <section class="tarjeta">
       <div class="tarjeta-cab"><h2>Noches</h2></div>
