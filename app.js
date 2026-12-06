@@ -41,6 +41,8 @@ const P = {
 };
 const ico = (n) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${P[n]}</svg>`;
 const ICO_TIPO = { despertar: 'sol', a_la_cuna: 'cuna', llanto: 'llanto', dormido: 'luna', siesta: 'siesta', despertar_noche: 'rayo', toma: 'toma' };
+// Fase 7: ayuda del despertar nocturno, en corto (nada si no hay dato)
+const ayudaTxt = (e) => (e.tipo !== 'despertar_noche' ? null : e.ayuda === true ? 'con ayuda' : e.ayuda === false ? 'solo' : null);
 const COLOR_TIPO = { despertar: 'var(--despierto)', a_la_cuna: 'var(--cuna)', llanto: 'var(--llanto)', dormido: 'var(--noche)', siesta: 'var(--siesta)', despertar_noche: 'var(--despierto)', toma: 'var(--toma)' };
 
 
@@ -274,7 +276,9 @@ const ACC = {
     registrar({ tipo: 'dormido', t: cuando }, 'Dormido', 't', cerrados);
   },
   despiertaNoche: (st, cuando) => registrar({ tipo: 'despertar_noche', ini: cuando }, 'Despertar nocturno', 'ini'),
-  vuelveDormir: (st, cuando) => cerrarEv(st.ev, cuando, 'Vuelve a dormir'),
+  // Fase 7: al volver a dormirse se apunta si hizo falta entrar a dormirle (ayuda) o se durmió solo
+  vuelveSolo: (st, cuando) => cerrarEv({ ...st.ev, ayuda: false }, cuando, 'Se durmió solo'),
+  vuelveAyuda: (st, cuando) => cerrarEv({ ...st.ev, ayuda: true }, cuando, 'Vuelve a dormir (con ayuda)'),
   toma: (st, cuando) => {
     const cerrados = [];
     if (st.modo === 'despertar_noche') cerrados.push(cerrarAuto(st.ev, cuando));
@@ -287,7 +291,7 @@ const ACC = {
 const RAPIDAS = new Set(['llora', 'para']);
 // hora mínima válida para cada acción (no puede acabar algo antes de que empezara)
 function minimoAccion(accion, st) {
-  if (['finSiesta', 'vuelveDormir', 'finToma'].includes(accion)) return st.ev.ini;
+  if (['finSiesta', 'vuelveSolo', 'vuelveAyuda', 'finToma'].includes(accion)) return st.ev.ini;
   if (accion === 'dormido' && st.modo === 'acostando') return st.ev.t;
   return null;
 }
@@ -338,7 +342,7 @@ function botones(st) {
     case 'noche': return h >= 5 && h < 12
       ? { p: [B('despertar', 'Buenos días', 'sol')], s: [B('despiertaNoche', 'Despertar', 'rayo', { c: 'var(--despierto)' }), B('toma', 'Toma', 'toma', { c: 'var(--toma)' })] }
       : { p: [B('despiertaNoche', 'Se ha despertado', 'rayo')], s: [B('toma', 'Toma', 'toma', { c: 'var(--toma)' }), B('despertar', 'Buenos días', 'sol', { c: 'var(--despierto)' })] };
-    case 'despertar_noche': return { p: [B('vuelveDormir', 'Vuelve a dormirse', 'luna')], s: [B('toma', 'Toma', 'toma', { c: 'var(--toma)' }), B('despertar', 'Buenos días', 'sol', { c: 'var(--despierto)' })] };
+    case 'despertar_noche': return { p: [B('vuelveSolo', 'Se durmió solo', 'luna'), B('vuelveAyuda', 'Le dormimos', 'cuna')], s: [B('toma', 'Toma', 'toma', { c: 'var(--toma)' }), B('despertar', 'Buenos días', 'sol', { c: 'var(--despierto)' })] };
     case 'toma': return { p: [B('finToma', 'Fin de la toma', 'check')], s: [] };
     default: {
       const tarde = h >= 18 || h < 5;
@@ -449,8 +453,10 @@ function datosJornada(win, st) {
   const total = nocheMin == null && diaMin == null ? null : (nocheMin || 0) + (diaMin || 0);
   // despertares de esa noche: todos los registrados; los que acaban en toma se cuentan aparte (el Excel no los cuenta)
   const finNoche = dia.despertar ? D + 'T' + dia.despertar : local();
-  const todos = win.conInicio ? vivos().filter((e) => e.tipo === 'despertar_noche' && e.ini >= desde && e.ini <= finNoche + ':59').length : null;
-  return { noche, dia, nocheMin, nocheEnCurso, diaMin, total, todos };
+  const despN = win.conInicio ? vivos().filter((e) => e.tipo === 'despertar_noche' && e.ini >= desde && e.ini <= finNoche + ':59') : null;
+  const todos = despN ? despN.length : null;
+  const conAyuda = despN ? despN.filter((e) => e.ayuda === true).length : 0;   // Fase 7: los marcados «con ayuda»
+  return { noche, dia, nocheMin, nocheEnCurso, diaMin, total, todos, conAyuda };
 }
 
 function pintarJornada(win, st) {
@@ -486,7 +492,7 @@ function pintarJornada(win, st) {
       ${cifra(n.despertar_sig || '—', 'despertar')}
       ${cifra(n.tomas ?? '—', 'tomas')}
       ${cifra(durTxt(n.tomas_min), 'tiempo de tomas')}
-      ${cifra(j.todos ?? n.despertares ?? '—', conToma ? `despertares · ${conToma} con toma` : 'despertares')}
+      ${cifra(j.todos ?? n.despertares ?? '—', ['despertares', conToma ? `${conToma} con toma` : null, j.conAyuda ? `${j.conAyuda} con ayuda` : null].filter(Boolean).join(' · '))}
     </div>
     ${(() => {
       // lo que pasó durante la noche (despertares y tomas), en una lista fácil de tocar para editar
@@ -494,7 +500,7 @@ function pintarJornada(win, st) {
       const sucesos = win.conInicio ? vivos().filter((e) => (e.tipo === 'despertar_noche' || e.tipo === 'toma') && e.ini >= win.desde && e.ini <= finN) : [];
       return sucesos.length ? `<div class="sub-titulo">Durante la noche</div><ul class="registro sucesos">${sucesos.map((e) => `
         <li data-ev="${e.id}" style="--c:${COLOR_TIPO[e.tipo]}"><span class="r-ico">${ico(ICO_TIPO[e.tipo])}</span>
-        <span class="r-que">${esc(NOMBRES[e.tipo])}<small>${e.fin ? durTxt(minEntre(e.ini, e.fin)) : 'en curso'}</small></span>
+        <span class="r-que">${esc(NOMBRES[e.tipo])}<small>${[e.fin ? durTxt(minEntre(e.ini, e.fin)) : 'en curso', ayudaTxt(e)].filter(Boolean).join(' · ')}</small></span>
         <span class="r-hora">${hm(e.ini)}${e.fin ? '–' + hm(e.fin) : ''}</span></li>`).join('')}</ul>` : '';
     })()}
     ${(f.notas ?? n.notas) ? `<p class="suave">“${esc(f.notas ?? n.notas)}”</p>` : ''}
@@ -598,7 +604,7 @@ function pintarRegistro() {
     const li = document.createElement('li');
     li.style.setProperty('--c', COLOR_TIPO[e.tipo]);
     const dur = e.fin ? durTxt(minEntre(e.ini, e.fin)) : TRAMOS.has(e.tipo) ? 'en curso' : '';
-    const det = [dur, e.tipo === 'siesta' && e.como && e.como !== 'cuna' ? e.como : null, e.autor].filter(Boolean).join(' · ');
+    const det = [dur, e.tipo === 'siesta' && e.como && e.como !== 'cuna' ? e.como : null, ayudaTxt(e), e.autor].filter(Boolean).join(' · ');
     li.innerHTML = `<span class="r-ico">${ico(ICO_TIPO[e.tipo])}</span>
       <span class="r-que">${esc(NOMBRES[e.tipo])}${db.pendientes.has(e.id) ? '<span class="pend">· sin enviar</span>' : db.rechazados[e.id] ? '<span class="pend">· no guardado: edítalo</span>' : ''}<small>${esc(det)}</small></span>
       <span class="r-hora">${hm(ini(e))}${e.fin ? '–' + hm(e.fin) : ''}</span>`;
@@ -954,6 +960,8 @@ const leerCampoHora = (c) => {
 };
 const FALTA_HORA = 'Falta la hora: escríbela antes de guardar.';
 
+// Fase 7: opciones de «¿necesitó ayuda?» en el editor ('' = sin dato, lo que queda si no se elige)
+const AYUDA = [['no', 'Solo'], ['si', 'Con ayuda'], ['', 'Sin dato']];
 function abrirEditor(e, nuevo = false) {
   let tipo = e.tipo;
   const tram = () => TRAMOS.has(tipo);
@@ -965,6 +973,7 @@ function abrirEditor(e, nuevo = false) {
       ${!nuevo && e.autor ? `<p class="suave">Registrado por ${esc(e.autor)}</p>` : ''}
       ${campoHora('ini', tram() ? 'Empieza' : 'Hora', ini(e))}
       ${tram() ? (enCurso ? `<button type="button" class="btn" id="ed-cerrar">Terminar ahora</button>` : campoHora('fin', 'Termina', e.fin || [sumarMin(ini(e), tipo === 'siesta' ? 45 : 10), local()].sort()[0])) : ''}
+      ${tipo === 'despertar_noche' ? `<p class="suave">¿Cómo se volvió a dormir?</p><div class="pastillas" id="ed-ayuda">${AYUDA.map(([v, l]) => `<button type="button" data-v="${v}" class="${v === (e.ayuda === true ? 'si' : e.ayuda === false ? 'no' : '') ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
       ${tipo === 'siesta' ? `<div class="pastillas" id="ed-como">${COMO.map((l) => `<button type="button" data-v="${l}" class="${l === (e.como || 'cuna') ? 'on' : ''}">${l}</button>`).join('')}</div>` : ''}
       <div class="fila-botones">
         ${nuevo ? '' : '<button type="button" class="btn peligro" id="ed-borrar">Borrar</button>'}
@@ -974,6 +983,7 @@ function abrirEditor(e, nuevo = false) {
       cont.querySelectorAll('#ed-tipos button').forEach((b) => { b.onclick = () => { tipo = b.dataset.t; e = { ...e, tipo }; render(); }; });
       const pastillas = (sel) => cont.querySelectorAll(sel + ' button').forEach((b) => { b.onclick = () => { cont.querySelectorAll(sel + ' button').forEach((x) => x.classList.toggle('on', x === b)); vibrar(6); }; });
       pastillas('#ed-como');
+      pastillas('#ed-ayuda');
       const val = (sel) => cont.querySelector(sel + ' .on')?.dataset.v;
       const recoger = (cerrarAhora = false) => {
         const i = leerCampoHora(cont.querySelector('[data-campo=ini]'));
@@ -983,9 +993,10 @@ function abrirEditor(e, nuevo = false) {
         if (i > local() || (f && f > local())) { errorHoja(cont, 'La hora no puede ser futura.'); return null; }
         if (tram() && f && !finValido(i, f)) { errorHoja(cont, 'El final no puede ser antes del inicio.'); return null; }
         const x = { ...e, tipo };
-        delete x.t; delete x.ini; delete x.fin; delete x.como;
+        delete x.t; delete x.ini; delete x.fin; delete x.como; delete x.ayuda;
         if (tram()) { x.ini = i; x.fin = f; } else x.t = i;
         if (tipo === 'siesta') x.como = val('#ed-como');
+        if (tipo === 'despertar_noche') { const v = val('#ed-ayuda'); if (v === 'si') x.ayuda = true; else if (v === 'no') x.ayuda = false; }
         return x;
       };
       $('#ed-guardar', cont).onclick = () => { const x = recoger(); if (!x) return; guardar(x); vibrar(18); cerrarHoja(); pintar(); };

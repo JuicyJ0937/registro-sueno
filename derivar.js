@@ -3,7 +3,7 @@
 // Sin dependencias: el mismo código servirá en la app (PWA) y en Apps Script.
 //
 // Evento: { id, tipo, t } (punto) o { id, tipo, ini, fin } (tramo). Horas en ISO local 'AAAA-MM-DDTHH:MM[:SS]'.
-// tipos: despertar, a_la_cuna, llanto, dormido, siesta, despertar_noche, toma
+// tipos: despertar, a_la_cuna, llanto, dormido, siesta, despertar_noche (ayuda: true/false opcional), toma
 // Ficha de noche (opcional): fichas[D] = { noche_mala, notas, latencia_min, llanto_min }
 
 const N1 = '2026-09-07';                 // primera noche del Excel
@@ -105,6 +105,14 @@ export function derivarNoche(eventos, D, fichas = {}) {
   // despertares que se solapan cuentan como uno solo
   const despSinToma = tDorm != null && tSig != null
     ? unir(desps, tDorm, tSig).filter(([a, b]) => !tomas.some((t) => ini(t) >= a && ini(t) <= b + TOMA_TRAS_DESPERTAR_S)) : [];
+  // ¿necesitó ayuda? (campo ayuda del despertar: true = hubo que dormirle, false = solo, sin campo = sin dato).
+  // Si dos apuntes se solapan, basta con que uno diga «ayuda»; si ninguno lo dice y alguno no tiene dato, sin dato.
+  // La columna queda vacía si algún despertar de la noche no tiene dato (así no se cuenta de menos).
+  const ayudaDe = ([a, b]) => {
+    const vs = desps.filter((e) => ini(e) <= b && Math.max(ini(e), fin(e)) >= a).map((e) => e.ayuda);
+    return vs.includes(true) ? true : vs.length && vs.every((v) => v === false) ? false : null;
+  };
+  const ayudas = despSinToma.map(ayudaDe);
   const suenoNoche = (n) => n.tDorm != null && n.tSig != null
     ? n.tSig - n.tDorm - unir(entre('despertar_noche', n.tDorm, n.tSig), n.tDorm, n.tSig).reduce((a, [i, f]) => a + f - i, 0) : null;
   const noche = suenoNoche({ tDorm, tSig });
@@ -112,7 +120,9 @@ export function derivarNoche(eventos, D, fichas = {}) {
   // tramos de sueño entre interrupciones
   let tramo = null;
   if (tDorm != null && tSig != null) {
-    const cortes = [...tomas, ...desps].map((e) => [ini(e), fin(e)]).sort((a, b) => a[0] - b[0]);
+    // Fase 7 (6-dic-2026, decisión del usuario): un despertar en el que se durmió solo (ayuda = false) no corta el
+    // tramo; sí lo cortan las tomas, los despertares con ayuda y los que no tienen dato (como hasta ahora).
+    const cortes = [...tomas, ...desps.filter((e) => e.ayuda !== false)].map((e) => [ini(e), fin(e)]).sort((a, b) => a[0] - b[0]);
     let desde = tDorm;
     for (const [a, b] of [...cortes, [tSig, tSig]]) {
       if (a > desde && (!tramo || a - desde > tramo.d)) tramo = { d: a - desde, a: desde, b: a };
@@ -145,6 +155,7 @@ export function derivarNoche(eventos, D, fichas = {}) {
     tomas_min: tSig != null ? mins(tomas.reduce((a, t) => a + dur(t), 0)) : null,   // tiempo total de tomas de la noche
     noche_mala: ficha.noche_mala ?? null,
     despertares: tSig != null ? despSinToma.length : null,
+    despertares_ayuda: tSig != null && !ayudas.includes(null) ? ayudas.filter(Boolean).length : null,
     sueno_noche_min: mins(noche),
     tramo_largo: tramo ? hhmm(tramo.a) + '-' + hhmm(tramo.b) : null,
     tramo_largo_min: tramo ? mins(tramo.d) : null,
